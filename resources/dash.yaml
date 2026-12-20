@@ -1,0 +1,195 @@
+{
+  "version": "4.5.2",
+  "build": 0,
+  "embedded_components": [
+    "dash_core_components",
+    "dash_html_components",
+    "dash_table"
+  ],
+  "deps": [
+    {
+      "namespace": "dash",
+      "resources": [
+        {
+          "type": "js",
+          "external_url": "https://cdn.plot.ly/plotly-4.3.1.min.js",
+          "relative_package_path": "dcc/plotly.min.js"
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/async-datepicker.js",
+          "relative_package_path": "dcc/async-datepicker.js",
+          "async": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/async-dropdown.js",
+          "relative_package_path": "dcc/async-dropdown.js",
+          "async": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/async-graph.js",
+          "relative_package_path": "dcc/async-graph.js",
+          "async": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/async-highlight.js",
+          "relative_package_path": "dcc/async-highlight.js",
+          "async": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/async-markdown.js",
+          "relative_package_path": "dcc/async-markdown.js",
+          "async": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/async-mathjax.js",
+          "relative_package_path": "dcc/async-mathjax.js",
+          "async": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/async-slider.js",
+          "relative_package_path": "dcc/async-slider.js",
+          "async": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/async-upload.js",
+          "relative_package_path": "dcc/async-upload.js",
+          "async": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/async-datepicker.js.map",
+          "relative_package_path": "dcc/async-datepicker.js.map",
+          "dynamic": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/async-dropdown.js.map",
+          "relative_package_path": "dcc/async-dropdown.js.map",
+          "dynamic": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/async-graph.js.map",
+          "relative_package_path": "dcc/async-graph.js.map",
+          "dynamic": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/async-highlight.js.map",
+          "relative_package_path": "dcc/async-highlight.js.map",
+          "dynamic": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/async-markdown.js.map",
+          "relative_package_path": "dcc/async-markdown.js.map",
+          "dynamic": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/async-slider.js.map",
+          "relative_package_path": "dcc/async-slider.js.map",
+          "dynamic": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/async-upload.js.map",
+          "relative_package_path": "dcc/async-upload.js.map",
+          "dynamic": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/dash_core_components.js",
+          "relative_package_path": "dcc/dash_core_components.js"
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/dash_core_components.js.map",
+          "relative_package_path": "dcc/dash_core_components.js.map",
+          "dynamic": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/dash_core_components-shared.js",
+          "relative_package_path": "dcc/dash_core_components-shared.js"
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-core-components@4.5.5/dash_core_components/dash_core_components-shared.js.map",
+          "relative_package_path": "dcc/dash_core_components-shared.js.map",
+          "dynamic": true
+        },
+        {
+          "type": "js",
+          "dev_package_path": "dcc/proptypes.js"
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-html-components@4.5.5/dash_html_components/dash_html_components.min.js",
+          "relative_package_path": "html/dash_html_components.min.js"
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-html-components@4.5.5/dash_html_components/dash_html_components.min.js.map",
+          "relative_package_path": "html/dash_html_components.min.js.map",
+          "dynamic": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-table@7.5.5/dash_table/async-export.js",
+          "relative_package_path": "dash_table/async-export.js",
+          "async": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-table@7.5.5/dash_table/async-table.js",
+          "relative_package_path": "dash_table/async-table.js",
+          "async": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-table@7.5.5/dash_table/async-highlight.js",
+          "relative_package_path": "dash_table/async-highlight.js",
+          "async": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-table@7.5.5/dash_table/async-export.js.map",
+          "relative_package_path": "dash_table/async-export.js.map",
+          "dynamic": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-table@7.5.5/dash_table/async-table.js.map",
+          "relative_package_path": "dash_table/async-table.js.map",
+          "dynamic": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-table@7.5.5/dash_table/async-highlight.js.map",
+          "relative_package_path": "dash_table/async-highlight.js.map",
+          "dynamic": true
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-table@7.5.5/dash_table/bundle.js",
+          "relative_package_path": "dash_table/bundle.js"
+        },
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-table@7.5.5/dash_table/bundle.js.map",
+          "relative_package_path": "dash_table/bundle.js.map",
+          "dynamic": true
+        }
+      ]
+    }
+  ]
+}

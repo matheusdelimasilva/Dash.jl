@@ -1,0 +1,73 @@
+{
+  "version": "3.5.5",
+  "js_dist_dependencies": {
+    "namespace": "dash",
+    "prod": [
+      {
+        "relative_package_path": "deps/polyfill@7.12.1.min.js",
+        "external_url": "https://unpkg.com/@babel/polyfill@7.12.1/dist/polyfill.min.js"
+      },
+      {
+        "relative_package_path": "deps/react@18.3.1.min.js",
+        "external_url": "https://unpkg.com/react@18.3.1/umd/react.production.min.js"
+      },
+      {
+        "relative_package_path": "deps/react-dom@18.3.1.min.js",
+        "external_url": "https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"
+      },
+      {
+        "relative_package_path": "dash-renderer/build/react-shim.min.js",
+        "external_url": "https://unpkg.com/dash-renderer@3.5.5/build/react-shim.min.js"
+      },
+      {
+        "relative_package_path": "deps/prop-types@15.8.1.min.js",
+        "external_url": "https://unpkg.com/prop-types@15.8.1/prop-types.min.js"
+      }
+    ],
+    "dev": [
+      {
+        "relative_package_path": "deps/polyfill@7.12.1.min.js",
+        "external_url": "https://unpkg.com/@babel/polyfill@7.12.1/dist/polyfill.min.js"
+      },
+      {
+        "relative_package_path": "deps/react@18.3.1.js",
+        "external_url": "https://unpkg.com/react@18.3.1/umd/react.development.js"
+      },
+      {
+        "relative_package_path": "deps/react-dom@18.3.1.js",
+        "external_url": "https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"
+      },
+      {
+        "relative_package_path": "dash-renderer/build/react-shim.min.js",
+        "external_url": "https://unpkg.com/dash-renderer@3.5.5/build/react-shim.min.js"
+      },
+      {
+        "relative_package_path": "deps/prop-types@15.8.1.js",
+        "external_url": "https://unpkg.com/prop-types@15.8.1/prop-types.js"
+      }
+    ]
+  },
+  "deps": [
+    {
+      "namespace": "dash",
+      "resources": [
+        {
+          "type": "js",
+          "external_url": "https://unpkg.com/dash-renderer@3.5.5/build/dash_renderer.min.js",
+          "dev_package_path": "dash-renderer/build/dash_renderer.dev.js",
+          "relative_package_path": "dash-renderer/build/dash_renderer.min.js"
+        },
+        {
+          "type": "js",
+          "dynamic": true,
+          "relative_package_path": "dash-renderer/build/dash-ws-worker.js"
+        },
+        {
+          "type": "js",
+          "dynamic": true,
+          "relative_package_path": "dash-renderer/build/dash-stream-worker.js"
+        }
+      ]
+    }
+  ]
+}

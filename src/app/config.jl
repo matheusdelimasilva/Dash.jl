@@ -17,4 +17,7 @@ struct DashConfig
     show_undo_redo ::Bool
     compress ::Bool
     update_title ::String
+    use_pages ::Bool
+    include_pages_meta ::Bool
+    health_endpoint ::Union{String, Nothing}
 end

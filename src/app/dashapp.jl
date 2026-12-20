@@ -1,3 +1,5 @@
+import DataStructures: OrderedDict
+
 const default_index = """<!DOCTYPE html>
 <html>
     <head>
@@ -24,27 +26,77 @@ Dash.jl's internal representation of a Dash application.
 
 This `struct` is not intended to be called directly; developers should create their Dash application using the `dash` function instead.
 """
+const LayoutType = Union{Nothing, Component, AbstractVector, Tuple, Function}
+
 mutable struct DashApp
     root_path ::String
     is_interactive ::Bool
     config ::DashConfig
     index_string ::Union{String, Nothing}
     title ::String
-    layout ::Union{Nothing, Component, Function}
+    description ::String
+    image ::Union{String, Nothing}
+    layout ::LayoutType
+    validation_layout ::LayoutType
     devtools ::DevTools
     callbacks ::Dict{Symbol, Callback}
     inline_scripts ::Vector{String}
+    use_pages ::Bool
+    page_registry ::OrderedDict{String, Dict{String, Any}}
+    page_redirects ::Dict{String, String}
+    pages_setup_done ::Bool
+    routing_callback_inputs ::OrderedDict{Symbol, Dependency}
+    on_error ::Union{Nothing, Function}
+    hooks ::Any # per-app state of the global `Dash.Hooks` (nothing until a handler is built)
+    api_endpoints ::Dict{String, Any} # absolute path => function, see `_register_api_endpoint!`
 
-    DashApp(root_path, is_interactive, config, index_string, title = "Dash") =
-    new(root_path, is_interactive, config, index_string, title, nothing, DevTools(dash_env(Bool, "debug", false)), Dict{Symbol, Callback}(), String[])
+    function DashApp(
+        root_path,
+        is_interactive,
+        config,
+        index_string,
+        title = "Dash";
+        description = "",
+        image = nothing,
+        use_pages = config.use_pages,
+        routing_callback_inputs = OrderedDict{Symbol, Dependency}(),
+        on_error::Union{Nothing, Function} = nothing,
+    )
+        return new(
+            root_path,
+            is_interactive,
+            config,
+            index_string,
+            String(title),
+            isnothing(description) ? "" : String(description),
+            isnothing(image) ? nothing : String(image),
+            nothing,
+            nothing,
+            DevTools(dash_env(Bool, "debug", false)),
+            Dict{Symbol, Callback}(),
+            String[],
+            Bool(use_pages),
+            OrderedDict{String, Dict{String, Any}}(),
+            Dict{String, String}(),
+            false,
+            routing_callback_inputs,
+            on_error,
+            nothing,
+            Dict{String, Any}(),
+        )
+    end
 
 end
 
-#only name, index_string and layout are available to set
+#only index_string, layout, validation_layout, title, description, image, and on_error are available to set
 function Base.setproperty!(app::DashApp, property::Symbol, value)
     property == :index_string && return set_index_string!(app, value)
     property == :layout && return set_layout!(app::DashApp, value)
+    property == :validation_layout && return set_validation_layout!(app::DashApp, value)
     property == :title && return set_title!(app::DashApp, value)
+    property == :description && return set_description!(app::DashApp, value)
+    property == :image && return set_image!(app::DashApp, value)
+    property == :on_error && return set_on_error!(app::DashApp, value)
 
     property in fieldnames(DashApp) && error("The property `$(property)` of `DashApp` is read-only")
 
@@ -52,14 +104,57 @@ function Base.setproperty!(app::DashApp, property::Symbol, value)
 end
 
 function set_title!(app::DashApp, title)
-    setfield!(app, :title, title)
+    setfield!(app, :title, String(title))
 end
 
-function set_layout!(app::DashApp, component::Union{Component,Function})
+function set_description!(app::DashApp, description)
+    setfield!(app, :description, isnothing(description) ? "" : String(description))
+end
+
+function set_image!(app::DashApp, image::Union{Nothing, AbstractString})
+    setfield!(app, :image, isnothing(image) ? nothing : String(image))
+end
+
+function set_layout!(app::DashApp, component::Union{Component, AbstractVector, Tuple, Function})
     setfield!(app, :layout, component)
 end
 
+function set_validation_layout!(app::DashApp, component::LayoutType)
+    setfield!(app, :validation_layout, component)
+end
+
+function set_on_error!(app::DashApp, handler::Union{Nothing, Function})
+    setfield!(app, :on_error, handler)
+end
+
 get_layout(app::DashApp) = app.layout
+
+"""
+    _register_api_endpoint!(app::DashApp, path::AbstractString, func) -> String
+
+Expose `func` as a plain HTTP API route (Python's `callback(..., api_endpoint = path)`).
+
+- `path` is served as given, with a leading `/` added when missing; it is *not* prefixed
+  with `routes_pathname_prefix` (same as Python). Returns the normalized path.
+- Only `POST` is served. The JSON body decides how `func` is called: nothing / `null` / `{}` /
+  `[]` -> `func()`; a JSON array -> `func(items...)`; a JSON object -> positional arguments
+  matched by name when `func` has a single method whose argument names equal the object keys,
+  otherwise `func(; key = value...)`. Objects arrive as `Dict{String, Any}`, arrays as
+  `Vector{Any}`.
+- The return value is written as JSON (`200`, `application/json`). Invalid JSON gives `400`;
+  an exception raised by `func` goes through the app's usual error handling (`500`).
+- Registering a path twice throws an `ErrorException`.
+- Routes are added when the handler is built (`make_handler`), so registering after that
+  needs a new handler.
+"""
+function _register_api_endpoint!(app::DashApp, path::AbstractString, func)
+    normalized = string('/', lstrip(strip(path), '/'))
+    normalized == "/" && error("A callback API endpoint path can't be empty.")
+    haskey(app.api_endpoints, normalized) &&
+        error("The callback API endpoint `$(normalized)` was already registered.")
+    app.api_endpoints[normalized] = func
+    return normalized
+end
 
 function check_index_string(index_string::AbstractString)
     validate_index(
@@ -179,7 +274,8 @@ get_assets_path(app::DashApp) = joinpath(app.root_path, get_setting(app, :assets
             include_assets_files,
             show_undo_redo,
             compress,
-            update_title
+            update_title,
+        health_endpoint
         )
 
 Dash is a framework for building analytical web applications. No JavaScript required.
@@ -275,12 +371,32 @@ If a parameter can be set by an environment variable, that is listed as:
         files and data served by HTTP.jl when supported by the client. Set to
         ``false`` to disable compression completely.
 
+- `health_endpoint::Union{Nothing, String}`: Default ``nothing``. When set to a path such
+        as ``"health"``, ``GET <routes_pathname_prefix>health`` answers ``200`` with the
+        plain text ``OK``, for load balancers and uptime monitors.
+
+- `background_callback_manager`: Default ``nothing``, which uses an in-process
+        `TaskBackgroundCallbackManager`. Pass an `AbstractBackgroundCallbackManager` to
+        run and cache every `background = true` callback of this app with it.
+
 - `update_title::String`: Default ``Updating...``. Configures the document.title
         (the text that appears in a browser tab) text when a callback is being run.
         Set to '' if you don't want the document.title to change or if you
         want to control the document.title through a separate component or
         clientside callback.
 """
+function _normalize_routing_callback_inputs(inputs)
+    result = OrderedDict{Symbol, Dependency}()
+    isnothing(inputs) && return result
+    for (k, v) in pairs(inputs)
+        if !(v isa Input || v isa State)
+            error("`routing_callback_inputs` values must be `Input` or `State` dependencies, got $(typeof(v)) for `$(k)`.")
+        end
+        result[Symbol(k)] = v
+    end
+    return result
+end
+
 function dash(;
         external_stylesheets = ExternalSrcType[],
         external_scripts  = ExternalSrcType[],
@@ -300,11 +416,20 @@ function dash(;
         include_assets_files = dash_env(Bool, "include_assets_files", true),
         show_undo_redo = false,
         compress = true,
-        update_title = "Updating..."
-
+        update_title = "Updating...",
+        title = "Dash",
+        description = "",
+        image = nothing,
+        use_pages = false,
+        include_pages_meta = true,
+        routing_callback_inputs = nothing,
+        on_error::Union{Nothing, Function} = nothing,
+        health_endpoint::Union{Nothing, AbstractString} = nothing,
+        background_callback_manager = nothing
     )
 
         check_index_string(index_string)
+        use_pages_bool = Bool(use_pages)
         config = DashConfig(
             external_stylesheets,
             external_scripts,
@@ -325,8 +450,27 @@ function dash(;
             include_assets_files,
             show_undo_redo,
             compress,
-            update_title
+            update_title,
+            use_pages_bool,
+            Bool(include_pages_meta),
+            isnothing(health_endpoint) ? nothing : String(health_endpoint)
         )
-        result = DashApp(app_root_path(), isinteractive(), config, index_string)
+        result = DashApp(
+            app_root_path(),
+            isinteractive(),
+            config,
+            index_string,
+            title;
+            description = description,
+            image = image,
+            use_pages = use_pages_bool,
+            routing_callback_inputs = _normalize_routing_callback_inputs(routing_callback_inputs),
+            on_error = on_error,
+        )
+        if use_pages_bool
+            result.layout = page_container()
+        end
+        isnothing(background_callback_manager) ||
+            set_background_manager!(result, background_callback_manager)
     return result
 end

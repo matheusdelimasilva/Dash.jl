@@ -23,16 +23,30 @@ end
 
 _dep_clientside_func(func::ClientsideFunction) = func
 _dep_clientside_func(func) = nothing
-function _dependencies_json(app::DashApp)
-    result = map(values(app.callbacks)) do callback
-        (
-            inputs = dependency_tuple.(callback.dependencies.input),
-            state = dependency_tuple.(callback.dependencies.state),
-            output = output_string(callback.dependencies),
-            clientside_function = _dep_clientside_func(callback.func),
-            prevent_initial_call = callback.prevent_initial_call
-        )
+function _callback_dependency_spec(callback::Callback)
+    spec = (
+        inputs = dependency_tuple.(callback.dependencies.input),
+        state = dependency_tuple.(callback.dependencies.state),
+        output = output_string(callback.dependencies),
+        clientside_function = _dep_clientside_func(callback.func),
+        prevent_initial_call = callback.prevent_initial_call,
+        no_output = isempty(callback.dependencies.output)
+    )
+    if !isnothing(callback.running)
+        spec = merge(spec, (running = callback.running,))
     end
+    if !isnothing(callback.background)
+        spec = merge(spec, (background = (interval = callback.background.interval,),))
+    end
+    if any(o -> o.partial_pattern, callback.dependencies.output)
+        meta = [o.partial_pattern ? Dict{String, Bool}("partial" => true) : Dict{String, Bool}() for o in callback.dependencies.output]
+        spec = merge(spec, (outputs_meta = meta,))
+    end
+    return spec
+end
+
+function _dependencies_json(app::DashApp)
+    result = [_callback_dependency_spec(callback) for callback in values(app.callbacks)]
     return JSON3.write(result)
 end
 

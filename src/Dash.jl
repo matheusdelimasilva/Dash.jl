@@ -1,6 +1,6 @@
 module Dash
 using DashBase
-import HTTP, JSON3, CodecZlib, MD5
+import HTTP, JSON3, CodecZlib, MD5, SHA
 using Sockets
 using Pkg.Artifacts
 
@@ -15,8 +15,10 @@ using .HttpHelpers
 export dash, Component, callback!,
 enable_dev_tools!, ClientsideFunction,
 run_server, PreventUpdate, no_update, @var_str,
-Input, Output, State, make_handler, callback_context,
-ALL, MATCH, ALLSMALLER, DashBase
+Input, Output, State, make_handler, callback_context, set_props,
+ALL, MATCH, ALLSMALLER, DashBase,
+AbstractBackgroundCallbackManager, TaskBackgroundCallbackManager, BackgroundCallbackError,
+set_background_manager!, get_background_manager, clear_cache!
 
 include("Contexts/Contexts.jl")
 include("env.jl")
@@ -101,7 +103,9 @@ function build_info()
         )
 end
 
+register_precompile_dependencies()
 @place_embedded_components
+@place_compat_components
 const _metadata = load_all_metadata()
 function __init__()
    setup_renderer_resources()

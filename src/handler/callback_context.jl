@@ -1,7 +1,11 @@
 using .Contexts
-const CallbackContextItems = Union{Nothing, Vector{NamedTuple}}
 const TriggeredParam = NamedTuple{(:prop_id, :value)}
 
+function _trigger_id(prop_id)
+    id = String(first(rsplit(prop_id, '.'; limit = 2)))
+    startswith(id, "{") && endswith(id, "}") || return id
+    return (; pairs(JSON3.read(id))...)
+end
 
 mutable struct CallbackContext
     response::HTTP.Response
@@ -11,11 +15,34 @@ mutable struct CallbackContext
     inputs_list::Vector{Any}
     states_list::Vector{Any}
     triggered::Vector{TriggeredParam}
-    function CallbackContext(response, outputs_list, inputs_list, states_list, changed_props)
+    triggered_id::Union{Nothing, String, NamedTuple}
+    triggered_prop_ids::Dict{String, IdTypes}
+    updated_props::Dict{String, Dict{String, Any}}
+    headers::Dict{String, String}
+    cookies::Dict{String, String}
+    path::String
+    args::Dict{String, String}
+    remote::Union{Nothing, String}
+    origin::String
+    args_grouping::Any
+    outputs_grouping::Any
+    using_args_grouping::Bool
+    using_outputs_grouping::Bool
+    props_lock::ReentrantLock
+    function CallbackContext(response, outputs_list, inputs_list, states_list, changed_props;
+                             request = HTTP.Request("POST", "/"))
         input_values = inputs_list_to_dict(inputs_list)
         state_values = inputs_list_to_dict(states_list)
-        triggered = TriggeredParam[(prop_id = id, value = input_values[id]) for id in changed_props]
-        return new(response, input_values, state_values, outputs_list, inputs_list, states_list, triggered)
+        triggered = TriggeredParam[(prop_id = id, value = get(input_values, id, nothing)) for id in changed_props]
+        ids = Dict{String, IdTypes}(id => _trigger_id(id) for id in changed_props)
+        first_id = isempty(triggered) ? nothing : ids[first(triggered).prop_id]
+        headers = Dict{String, String}(request.headers)
+        cookies = Dict{String, String}(c.name => c.value for c in HTTP.Cookies.cookies(request))
+        return new(response, input_values, state_values, outputs_list, inputs_list, states_list,
+                   triggered, first_id, ids, Dict{String, Dict{String, Any}}(), headers, cookies,
+                   request.target, HTTP.URIs.queryparams(HTTP.URI(request.target)),
+                   get(request.context, :dash_remote, nothing), HTTP.header(request, "Origin", ""),
+                   vcat(inputs_list, states_list), outputs_list, false, false, ReentrantLock())
     end
 end
 
@@ -28,11 +55,57 @@ end
 """
     callback_context()::CallbackContext
 
-    Get context of current callback, available only inside callback processing function
+Get the current callback's inputs, outputs, response and request details.
+`triggered_id` is the first changed component's string ID or pattern NamedTuple,
+or `nothing` on initial load. `triggered_prop_ids` includes all changes.
+`headers`, `cookies`, `path` (including query), `args`, `origin` and `remote` describe
+the callback request. `remote` is the socket peer with `run_server` and can be
+`nothing` for an embedded handler. Only available during callback execution.
 """
 function callback_context()
     !has_context(_callback_context_storage) && error("callback_context() is only available from a callback processing function")
     return get_context(_callback_context_storage)
+end
+
+"""
+    set_props(id, props)
+
+Update component properties alongside a callback's declared outputs. Repeated
+calls merge properties, with the last value for each property taking precedence.
+For example, `set_props("status", (children = "Saved", hidden = false))`.
+"""
+function set_props(id::Union{AbstractString, NamedTuple, AbstractDict}, props::Union{NamedTuple, AbstractDict})
+    converted = Pair{String, Any}[]
+    for (name, value) in pairs(props)
+        value isa NoUpdate && continue
+        prop = String(name)
+        dash_value = DashBase.to_dash(value)
+        push!(converted, prop => (prop == "figure" ? modernize_figure(dash_value) : dash_value))
+    end
+    isempty(converted) && return nothing
+    ctx = callback_context()
+    # A background job calls this on its own task while poll requests drain the
+    # same context from another thread, so writes and drains share a lock.
+    lock(ctx.props_lock) do
+        target = get!(Dict{String, Any}, ctx.updated_props, dep_id_string(id))
+        for (prop, value) in converted
+            target[prop] = value
+        end
+    end
+    return nothing
+end
+
+"""
+    take_updated_props!(ctx::CallbackContext)
+
+Atomically remove and return the properties recorded with `set_props` so far.
+"""
+function take_updated_props!(ctx::CallbackContext)
+    return lock(ctx.props_lock) do
+        taken = ctx.updated_props
+        ctx.updated_props = Dict{String, Dict{String, Any}}()
+        taken
+    end
 end
 
 function inputs_list_to_dict(list::AbstractVector)
@@ -41,7 +114,8 @@ function inputs_list_to_dict(list::AbstractVector)
     return result
 end
 
-dep_id_string(id::AbstractDict) = sorted_json(id)
+dep_id_string(id::NamedTuple) = sorted_json(id)
+dep_id_string(id::AbstractDict) = sorted_json((; (Symbol(k) => v for (k,v) in id)...))
 dep_id_string(id::AbstractString) = String(id)
 function _item_to_dict!(target::Dict{String, Any}, item)
     target["$(dep_id_string(item.id)).$(item.property)"] = get(item, :value, nothing)

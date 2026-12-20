@@ -1,22 +1,43 @@
+function _resolve_registered_resource(registered_files::Dict{String, NamespaceFiles}, namespace::AbstractString, relative_path::AbstractString)
+    rel = lstrip(String(relative_path), ['/', '\\'])
+    if haskey(registered_files, namespace)
+        ns_files = registered_files[namespace]
+        if rel in ns_files.files
+            return (ns_files.base_path, rel)
+        end
+    end
+    # Dash 4.5.2 renderer defaults window._dashPlotlyJSURL to plotly/package_data/plotly.min.js;
+    # fall back to the bundled dash/dcc/plotly.min.js when plotly isn't registered separately.
+    if namespace == "plotly" && rel == "package_data/plotly.min.js" && haskey(registered_files, "dash")
+        dash_files = registered_files["dash"]
+        if "dcc/plotly.min.js" in dash_files.files
+            return (dash_files.base_path, "dcc/plotly.min.js")
+        end
+    end
+    # Allow dash/dash-renderer/... lookups to resolve against dash_renderer_deps as well.
+    if namespace == "dash" && startswith(rel, "dash-renderer/") && haskey(registered_files, "dash_renderer")
+        renderer_files = registered_files["dash_renderer"]
+        if rel in renderer_files.files
+            return (renderer_files.base_path, rel)
+        end
+    end
+    return nothing
+end
+
 function process_resource(request::HTTP.Request, state::HandlerState; namespace::AbstractString, path::AbstractString)
     (relative_path, is_fp) = parse_fingerprint_path(path)
-    registered_files = state.cache.resources.files
-    if !haskey(registered_files, namespace)
+    resolved = _resolve_registered_resource(state.cache.resources.files, namespace, relative_path)
+    if isnothing(resolved)
         #TODO Exception like in python
         return HTTP.Response(404)
     end
-    namespace_files = registered_files[namespace]
-    if !in(relative_path, namespace_files.files)
-        #TODO Exception like in python
-        return HTTP.Response(404)
-    end
-
-    filepath = joinpath(namespace_files.base_path, relative_path)
+    (base_path, resolved_path) = resolved
+    filepath = joinpath(base_path, resolved_path)
 
     try
         headers = Pair{String,String}[]
-        file_contents = read(joinpath(namespace_files.base_path, relative_path))
-        mimetype = mime_by_path(relative_path)
+        file_contents = read(filepath)
+        mimetype = mime_by_path(resolved_path)
         !isnothing(mimetype) && push!(headers, "Content-Type" => mimetype)
         if is_fp
             push!(headers,

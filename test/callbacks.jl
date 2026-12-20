@@ -277,9 +277,8 @@ end
             html_div(id = "my-div"),
             html_div(id = "my-div2")
         end
-    #empty output
-    @test_throws ErrorException callback!(app,
-        Input("my-id","value")) do value
+    #empty output: allowed since Dash 2.17 (side-effect callbacks)
+    callback!(app, Input("my-id","value")) do value
         return "v_$(value)"
     end
     #empty input

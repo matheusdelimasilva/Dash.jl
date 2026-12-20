@@ -22,13 +22,56 @@ const IdTypes = Union{String,NamedTuple}
 struct Dependency{Trait, IdT<:IdTypes}
     id ::IdT
     property ::String
-    Dependency{Trait}(id::T, property::String) where {Trait, T} = new{Trait, T}(id, property)
+    allow_duplicate ::Bool
+    allow_optional ::Bool
+    partial_pattern ::Bool
+end
+
+function Dependency{TraitOutput}(
+    id::T,
+    property::AbstractString;
+    allow_duplicate::Bool = false,
+    partial_pattern::Bool = false
+) where {T<:IdTypes}
+    return Dependency{TraitOutput, T}(id, String(property), allow_duplicate, false, partial_pattern)
+end
+
+function Dependency{TraitInput}(
+    id::T,
+    property::AbstractString;
+    allow_optional::Bool = false,
+    partial_pattern::Bool = false
+) where {T<:IdTypes}
+    return Dependency{TraitInput, T}(id, String(property), false, allow_optional, partial_pattern)
+end
+
+function Dependency{TraitState}(
+    id::T,
+    property::AbstractString;
+    allow_optional::Bool = false,
+    partial_pattern::Bool = false
+) where {T<:IdTypes}
+    return Dependency{TraitState, T}(id, String(property), false, allow_optional, partial_pattern)
 end
 
 dep_id_string(dep::Dependency{Trait, String}) where {Trait} = dep.id
 dep_id_string(dep::Dependency{Trait, <:NamedTuple}) where {Trait} = sorted_json(dep.id)
 
-dependency_tuple(dep::Dependency) = (id = dep_id_string(dep), property = dep.property)
+function dependency_tuple(dep::Dependency)
+    id_str = dep_id_string(dep)
+    if dep.allow_optional && dep.partial_pattern
+        return (id = id_str, property = dep.property, allow_optional = true, partial = true)
+    elseif dep.allow_optional
+        return (id = id_str, property = dep.property, allow_optional = true)
+    elseif dep.partial_pattern
+        return (id = id_str, property = dep.property, partial = true)
+    else
+        return (id = id_str, property = dep.property)
+    end
+end
+
+has_wildcard(::Dependency{Trait, String}) where {Trait} = false
+has_wildcard(dep::Dependency{Trait, <:NamedTuple}) where {Trait} = any(is_wild, values(dep.id))
 
 const Input = Dependency{TraitInput}
 const State = Dependency{TraitState}
@@ -66,9 +109,14 @@ is_id_matches(a::Dependency{Trait1, String}, b::Dependency{Trait2, String}) wher
 is_id_matches(a::Dependency{Trait1, String}, b::Dependency{Trait2, <:NamedTuple}) where {Trait1, Trait2} = false
 is_id_matches(a::Dependency{Trait1, <:NamedTuple}, b::Dependency{Trait2, String}) where {Trait1, Trait2} = false
 function is_id_matches(a::Dependency{Trait1, <:NamedTuple}, b::Dependency{Trait2, <:NamedTuple}) where {Trait1, Trait2}
-    (Set(keys(a.id)) != Set(keys(b.id))) && return false
+    a_keys = Set(keys(a.id))
+    b_keys = Set(keys(b.id))
+    partial = a.partial_pattern || b.partial_pattern
+    keys_ok = partial ? (issubset(a_keys, b_keys) || issubset(b_keys, a_keys)) : (a_keys == b_keys)
+    !keys_ok && return false
 
-    for key in keys(a.id)
+    common_keys = partial ? intersect(a_keys, b_keys) : a_keys
+    for key in common_keys
         a_value = a.id[key]
         b_value = b.id[key]
 
@@ -94,7 +142,7 @@ struct CallbackDeps
     multi_out::Bool
     CallbackDeps(output, input, state, multi_out) = new(output, input, state, multi_out)
     CallbackDeps(output::Output, input, state = State[]) = new(output, input, state, false)
-    CallbackDeps(output::Vector{<:Output}, input, state = State[]) = new(output, input, state, true)
+    CallbackDeps(output::Vector{<:Output}, input, state = State[]) = new(output, input, state, !isempty(output))
 end
 
 Base.convert(::Type{Vector{<:Output}}, v::Output{<:IdTypes}) = [v]
@@ -108,16 +156,69 @@ end
 
 JSON3.StructTypes.StructType(::Type{ClientsideFunction}) = JSON3.StructTypes.Struct()
 
+const RunningSpec = NamedTuple{(:running, :runningOff), Tuple{Dict{String, Any}, Dict{String, Any}}}
+
+"""
+    AbstractBackgroundCallbackManager
+
+Abstract supertype for background callback managers. Concrete implementations
+(such as [`TaskBackgroundCallbackManager`](@ref), or future multi-process / worker
+managers) manage job execution, progress updates, `set_props` side updates,
+cancellation, and result caching.
+"""
+abstract type AbstractBackgroundCallbackManager end
+
+struct BackgroundSpec
+    interval::Int
+    progress::Union{Nothing, Vector{Output}}
+    progress_default::Union{Nothing, Dict{String, Any}}
+    cancel::Union{Nothing, Vector{Input}}
+    manager::Union{Nothing, AbstractBackgroundCallbackManager}
+    cache_by::Union{Nothing, Vector{Any}}
+    cache::Bool
+    cache_args_to_ignore::Vector{Any}
+    cache_ignore_triggered::Bool
+end
+
+struct BackgroundCallbackError <: Exception
+    msg::String
+    backtrace::String
+    cause::Any
+end
+BackgroundCallbackError(msg::AbstractString) = BackgroundCallbackError(String(msg), "", nothing)
+
+function Base.showerror(io::IO, ex::BackgroundCallbackError)
+    print(io, "BackgroundCallbackError: ", ex.msg)
+    if !isempty(ex.backtrace)
+        print(io, "\n", ex.backtrace)
+    end
+end
+
 struct Callback
     func ::Union{Function, ClientsideFunction}
     dependencies ::CallbackDeps
     prevent_initial_call ::Bool
+    running ::Union{Nothing, RunningSpec}
+    on_error ::Any
+    background ::Union{Nothing, BackgroundSpec}
+    function Callback(
+        func::Union{Function, ClientsideFunction},
+        dependencies::CallbackDeps,
+        prevent_initial_call::Bool;
+        running::Union{Nothing, RunningSpec} = nothing,
+        on_error = nothing,
+        background::Union{Nothing, BackgroundSpec} = nothing
+    )
+        return new(func, dependencies, prevent_initial_call, running, on_error, background)
+    end
 end
 
 is_multi_out(cb::Callback) = cb.dependencies.multi_out == true
+has_no_output(cb::Callback) = isempty(cb.dependencies.output)
+is_background(cb::Callback) = !isnothing(cb.background)
 get_output(cb::Callback) = cb.dependencies.output
 get_output(cb::Callback, i) = cb.dependencies.output[i]
-first_output(cb::Callback) = first(cb.dependencies.output)
+first_output(cb::Callback) = isempty(cb.dependencies.output) ? nothing : first(cb.dependencies.output)
 
 struct PreventUpdate <: Exception
 

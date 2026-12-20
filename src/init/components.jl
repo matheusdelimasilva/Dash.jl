@@ -10,7 +10,15 @@ function generate_component!(block, module_name, prefix, meta)
                 function $(fsymbol)(;kwargs...)
                     available_props = $args
                     wild_props = $wild_args
-                    return Component($fname, $(meta["name"]), $module_name, available_props, wild_props; kwargs...)
+                    if haskey(kwargs, :loading_state) && !in(:loading_state, available_props)
+                        @warn "`loading_state` prop on `$($fname)` was removed in Dash 3/4 and is ignored." maxlog = 1
+                        kwargs = (; (k => v for (k, v) in pairs(kwargs) if k !== :loading_state)...)
+                    end
+                    component = Component($fname, $(meta["name"]), $module_name, available_props, wild_props; kwargs...)
+                    if $(fname == "dcc_graph") && !isnothing(component.figure)
+                        component.figure = modernize_figure(component.figure)
+                    end
+                    return component
                 end
             end).args
     )

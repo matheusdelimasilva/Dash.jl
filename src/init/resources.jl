@@ -1,32 +1,80 @@
 using YAML
 
-load_meta(name) = YAML.load_file(
-            joinpath(artifact"dash_resources", "$(name).yaml")
-            )
+const LOCAL_RESOURCES_PATH = joinpath(ROOT_PATH, "resources")
 
+has_local_resources() = isfile(joinpath(LOCAL_RESOURCES_PATH, "dash.yaml"))
 
-deps_path(name) = joinpath(artifact"dash_resources", "$(name)_deps")
+function resources_root()
+    has_local_resources() && return LOCAL_RESOURCES_PATH
+    return artifact"dash_resources"
+end
+
+function register_precompile_dependencies()
+    isdir(ROOT_PATH) && include_dependency(ROOT_PATH)
+    artifacts_toml = joinpath(ROOT_PATH, "Artifacts.toml")
+    isfile(artifacts_toml) && include_dependency(artifacts_toml)
+    isdir(LOCAL_RESOURCES_PATH) && include_dependency(LOCAL_RESOURCES_PATH)
+    return nothing
+end
+
+meta_path(name) = joinpath(resources_root(), "$(name).yaml")
+
+function load_meta(name)
+    path = meta_path(name)
+    isfile(path) && include_dependency(path)
+    return YAML.load_file(path)
+end
+
+deps_path(name) = joinpath(resources_root(), "$(name)_deps")
+
+_normalize_path(::Nothing) = nothing
+_normalize_path(v::AbstractString) = isempty(v) ? nothing : String(v)
+function _normalize_path(v::AbstractVector)
+    strs = String[String(x) for x in v if !isnothing(x) && !isempty(string(x))]
+    return isempty(strs) ? nothing : strs
+end
+
+nothing_if_empty(v) = _normalize_path(v)
+
+function _parse_async(v)
+    isnothing(v) && return nothing
+    v === false && return nothing
+    v === true && return :eager
+    s = lowercase(strip(string(v)))
+    (isempty(s) || s == "false" || s == "none") && return nothing
+    s == "lazy" && return :lazy
+    return :eager
+end
 
 dash_dependency_resource(meta) = Resource(
-        relative_package_path = meta["relative_package_path"],
-        external_url = meta["external_url"]
+        relative_package_path = _normalize_path(get(meta, "relative_package_path", nothing)),
+        external_url = _normalize_path(get(meta, "external_url", nothing))
     )
 
-nothing_if_empty(v) = isempty(v) ? nothing : v
-
-dash_module_resource(meta) = Resource(
-        relative_package_path = nothing_if_empty(get(meta, "relative_package_path", "")),
-        external_url = nothing_if_empty(get(meta, "external_url", "")),
-        dev_package_path = nothing_if_empty(get(meta, "dev_package_path", "")),
-        dynamic = get(meta, "dynamic", nothing),
-        type = Symbol(meta["type"]),
-        async = haskey(meta, "async") ? string(meta["async"]) : nothing
+function dash_module_resource(meta)
+    dynamic_val = get(meta, "dynamic", nothing)
+    async_val = haskey(meta, "async") ? _parse_async(meta["async"]) : nothing
+    if !isnothing(dynamic_val) && !isnothing(async_val)
+        if dynamic_val == true
+            async_val = nothing
+        else
+            dynamic_val = nothing
+        end
+    end
+    return Resource(
+        relative_package_path = _normalize_path(get(meta, "relative_package_path", nothing)),
+        external_url = _normalize_path(get(meta, "external_url", nothing)),
+        dev_package_path = _normalize_path(get(meta, "dev_package_path", nothing)),
+        dynamic = dynamic_val,
+        type = Symbol(get(meta, "type", "js")),
+        async = async_val
     )
+end
 
 function setup_renderer_resources()
     renderer_meta = _metadata.dash_renderer
-    renderer_resource_path = joinpath(artifact"dash_resources", "dash_renderer_deps")
-    renderer_version = renderer_meta["version"]
+    renderer_resource_path = deps_path("dash_renderer")
+    renderer_version = string(renderer_meta["version"])
     DashBase.main_registry().dash_dependency = (
         dev = ResourcePkg(
             "dash_renderer",
@@ -47,24 +95,87 @@ function setup_renderer_resources()
     )
 end
 
+const _DEFAULT_CHILDREN_PROPS = Dict{String, Dict{String, Vector{String}}}(
+    "dash_core_components" => Dict{String, Vector{String}}(
+        "Loading" => ["custom_spinner"],
+        "Tab" => ["label"],
+        "Clipboard" => ["copied_children"]
+    ),
+    "dash_html_components" => Dict{String, Vector{String}}(),
+    "dash_table" => Dict{String, Vector{String}}()
+)
+
+function _extract_children_props(comp_metas)
+    result = Dict{String, Dict{String, Vector{String}}}()
+    for (ns, defaults) in _DEFAULT_CHILDREN_PROPS
+        result[ns] = Dict{String, Vector{String}}(k => copy(v) for (k, v) in defaults)
+    end
+    for (pkg_name, meta) in comp_metas
+        ns = string(get(meta, "name", pkg_name))
+        ns_dict = get!(result, ns, Dict{String, Vector{String}}())
+        if haskey(meta, "children_props") && meta["children_props"] isa AbstractDict
+            for (cname, props) in meta["children_props"]
+                ns_dict[string(cname)] = String[string(p) for p in props]
+            end
+        end
+        if haskey(meta, "components")
+            for cmeta in meta["components"]
+                if haskey(cmeta, "children_props") && !isempty(cmeta["children_props"])
+                    ns_dict[string(cmeta["name"])] = String[string(p) for p in cmeta["children_props"]]
+                end
+            end
+        end
+    end
+    return result
+end
+
+function _extract_plotly_info(dash_meta)
+    plotly_url = nothing
+    plotly_version = nothing
+    for dep in get(dash_meta, "deps", Any[])
+        for res in get(dep, "resources", Any[])
+            rel = string(get(res, "relative_package_path", ""))
+            ext = string(get(res, "external_url", ""))
+            if endswith(rel, "plotly.min.js") || occursin("plotly-", ext)
+                !isempty(ext) && (plotly_url = ext)
+                m = match(r"plotly-([0-9]+\.[0-9]+\.[0-9]+[^\s/]*?)\.min\.js", ext)
+                if !isnothing(m)
+                    plotly_version = String(m.captures[1])
+                end
+                break
+            end
+        end
+        !isnothing(plotly_url) && break
+    end
+    return (plotly_version = plotly_version, plotlyjs_url = plotly_url)
+end
+
 function load_all_metadata()
     dash_meta = load_meta("dash")
     renderer_meta = load_meta("dash_renderer")
+    full_components = Dict{Symbol, Any}()
     components = Dict{Symbol, Any}()
     for comp in dash_meta["embedded_components"]
-        components[Symbol(comp)] = filter(v->v.first!="components", load_meta(comp))
+        cmeta = load_meta(comp)
+        full_components[Symbol(comp)] = cmeta
+        components[Symbol(comp)] = filter(v->v.first!="components", cmeta)
     end
+    children_props = _extract_children_props(full_components)
+    plotly_info = _extract_plotly_info(dash_meta)
     return (
         dash = dash_meta,
         dash_renderer = renderer_meta,
-        embedded_components = (;components...)
+        embedded_components = (;components...),
+        children_props = children_props,
+        plotly_version = plotly_info.plotly_version,
+        plotlyjs_url = plotly_info.plotlyjs_url
     )
 end
 
 function setup_dash_resources()
     meta = _metadata.dash
     path = deps_path("dash")
-    version = meta["version"]
+    version = string(meta["version"])
     for dep in meta["deps"]
         DashBase.register_package(
             ResourcePkg(

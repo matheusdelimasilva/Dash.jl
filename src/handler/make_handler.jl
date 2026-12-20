@@ -1,3 +1,4 @@
+include("processors/api.jl")
 include("processors/assets.jl")
 include("processors/callback.jl")
 include("processors/dependecies.jl")
@@ -39,9 +40,22 @@ end
 
 validate_layout(layout::Component) = validate(layout)
 
+function validate_layout(layout::Union{AbstractVector, Tuple})
+    ids = Set{Symbol}()
+    for item in layout
+        if item isa Component
+            _validate(item, ids)
+        elseif item isa AbstractString
+            continue
+        else
+            error("Only strings and components are allowed in a vector layout.")
+        end
+    end
+end
+
 validate_layout(layout::Function) = validate_layout(layout())
 
-validate_layout(layout) = error("The layout must be a component, tree of components, or a function which returns a component.")
+validate_layout(layout) = error("The layout must be a component, vector of components, or a function which returns a component or vector of components.")
 
 function stack_from_callback(full_stack; prune_errors)
     !prune_errors && return full_stack
@@ -116,11 +130,13 @@ end
 
 #For test purposes, with the ability to pass a custom registry
 function make_handler(app::DashApp, registry::ResourcesRegistry; check_layout = false)
+    Hooks.apply!(app)
+    app.use_pages && setup_pages!(app)
 
     state = HandlerState(app, registry)
     prefix = get_setting(app, :routes_pathname_prefix)
     assets_url_path = get_setting(app, :assets_url_path)
-    check_layout && validate_layout(get_layout(app))
+    check_layout && validate_layout(Hooks.apply_layout(app, get_layout(app)))
 
     router = Router()
     add_route!(process_layout, router, "$(prefix)_dash-layout")
@@ -130,8 +146,21 @@ function make_handler(app::DashApp, registry::ResourcesRegistry; check_layout = 
     add_route!(process_resource, router, "$(prefix)_dash-component-suites/<namespace>/<path>")
     add_route!(process_assets, router, "$(prefix)$(assets_url_path)/<file_path>")
     add_route!(process_callback, router, "POST", "$(prefix)_dash-update-component")
+    health_endpoint = get_setting(app, :health_endpoint)
+    if !isnothing(health_endpoint)
+        add_route!(process_health, router, "GET", "$(prefix)$(lstrip(health_endpoint, '/'))")
+    end
+    for (path, func) in app.api_endpoints
+        add_route!(process_api_endpoint(func), router, "POST", path)
+    end
+    for spec in Hooks.route_specs(app), method in spec.methods
+        add_route!(process_hook_route(spec.func), router, method, spec.path)
+    end
     add_route!(process_index, router, "$prefix/*")
     add_route!(process_index, router, "$prefix")
+    if app.use_pages && prefix != "/"
+        add_route!(process_index, router, rstrip(prefix, '/'))
+    end
 
     handler = state_handler(router, state)
     if get_devsetting(app, :ui)

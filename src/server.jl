@@ -50,9 +50,14 @@ function run_server(app::DashApp,
     )
 
     start_server = () -> begin
-        handler = make_handler(app);
+        dash_handler = make_handler(app)
+        serve_request = HTTP.Handlers.streamhandler(request -> fetch(Threads.@spawn dash_handler(request)))
+        function handler(stream)
+            stream.message.context[:dash_remote] = string(first(Sockets.getpeername(stream)))
+            return serve_request(stream)
+        end
         server = Sockets.listen(get_inetaddr(host, port))
-        task = @async HTTP.serve(handler, host, port; server = server)
+        task = @async HTTP.serve(handler, host, port; server = server, stream = true)
         return (server, task)
     end
 

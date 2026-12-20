@@ -325,7 +325,7 @@ module TableFormat
         precision=decimals,
         scheme=Scheme.fixed,
         sign=sign,
-        symbol=Symbol.yes
+        symbol=DSymbol.yes
     )
 
 
