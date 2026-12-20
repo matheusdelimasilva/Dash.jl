@@ -410,7 +410,8 @@ function callback!(
     state_schema = isnothing(state) ? nothing : _compile_arg_schema(state, flat_inputs, flat_states; allow_input = false)
 
     # Background callbacks with `progress` receive `set_progress` first, as in the positional form.
-    has_progress = !isnothing(get(kwargs, :progress, nothing))
+    # Streaming callbacks likewise receive their `emit` function first.
+    has_progress = !isnothing(get(kwargs, :progress, nothing)) || get(kwargs, :stream, false) === true
     expected_sig = isnothing(state_schema) ?
         Tuple{_schema_arg_type(input_schema)} :
         Tuple{_schema_arg_type(input_schema), _schema_arg_type(state_schema)}

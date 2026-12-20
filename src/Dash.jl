@@ -18,7 +18,10 @@ run_server, PreventUpdate, no_update, @var_str,
 Input, Output, State, make_handler, callback_context, set_props,
 ALL, MATCH, ALLSMALLER, DashBase,
 AbstractBackgroundCallbackManager, TaskBackgroundCallbackManager, BackgroundCallbackError,
-set_background_manager!, get_background_manager, clear_cache!
+set_background_manager!, get_background_manager, clear_cache!,
+jupyter_display, enable_mcp!, configure_mcp!, mcp_tool!, mcp_prompt!,
+websocket_context, ws_set_prop, ws_get_prop,
+StreamCallbackError, WebSocketCallbackError, WebsocketDisconnected
 
 include("Contexts/Contexts.jl")
 include("env.jl")
@@ -26,7 +29,9 @@ include("utils.jl")
 include("app.jl")
 include("resources/application.jl")
 include("handlers.jl")
+include("mcp/mcp.jl")
 include("server.jl")
+include("notebook.jl")
 include("init.jl")
 include("components_utils/_components_utils.jl")
 

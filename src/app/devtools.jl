@@ -8,6 +8,7 @@ struct DevTools
     hot_reload_max_retry::Int
     silence_routes_logging::Bool
     prune_errors::Bool
+    disable_version_check::Bool
     function DevTools(debug = false; ui = nothing,
             props_check = nothing,
             serve_dev_bundles = nothing,
@@ -16,7 +17,8 @@ struct DevTools
             hot_reload_watch_interval = nothing,
             hot_reload_max_retry = nothing,
             silence_routes_logging = nothing,
-            prune_errors = nothing)
+            prune_errors = nothing,
+            disable_version_check = nothing)
 
         @env_default!(ui, Bool, debug)
         @env_default!(props_check, Bool, debug)
@@ -24,6 +26,7 @@ struct DevTools
         @env_default!(hot_reload, Bool, debug)
         @env_default!(silence_routes_logging, Bool, debug)
         @env_default!(prune_errors, Bool, debug)
+        @env_default!(disable_version_check, Bool, false)
 
         @env_default!(hot_reload_interval, Float64, 3.)
         @env_default!(hot_reload_watch_interval, Float64, 0.5)
@@ -38,7 +41,8 @@ struct DevTools
             hot_reload_watch_interval,
             hot_reload_max_retry,
             silence_routes_logging,
-            prune_errors
+            prune_errors,
+            disable_version_check
         )
     end
 end

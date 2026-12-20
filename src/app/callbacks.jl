@@ -320,13 +320,42 @@ function _callback!(
     cache_args_to_ignore = nothing,
     cache_ignore_triggered::Bool = true,
     manager = nothing,
-    api_endpoint::Union{Nothing, AbstractString} = nothing
+    api_endpoint::Union{Nothing, AbstractString} = nothing,
+    mcp_enabled::Union{Nothing, Bool} = nothing,
+    hidden::Union{Nothing, Bool} = nothing,
+    websocket::Bool = false,
+    persistent::Bool = false,
+    stream::Bool = false,
+    compress_payload::Bool = false,
+    compress_threshold::Integer = 5_000
 )
     if background && !(func isa Function)
         error("Clientside callbacks cannot be background callbacks.")
     end
     if !isnothing(api_endpoint) && !(func isa Function)
         error("Clientside callbacks cannot be exposed with `api_endpoint`.")
+    end
+    if websocket && !(func isa Function)
+        error("Clientside callbacks cannot use `websocket = true`.")
+    end
+    if stream && !(func isa Function)
+        throw(StreamCallbackError("Clientside callbacks cannot be streaming callbacks."))
+    end
+    out_str = output_string(deps)
+    if stream
+        if background
+            throw(BackgroundCallbackError(
+                "Streaming callback '$(out_str)' cannot be combined with background=true: background callbacks return a single result."
+            ))
+        end
+        if !isnothing(api_endpoint)
+            throw(StreamCallbackError(
+                "Streaming callback '$(out_str)' cannot be combined with api_endpoint: API endpoints expect a single JSON result."
+            ))
+        end
+    end
+    if compress_threshold < 0
+        error("`compress_threshold` must be non-negative. Got: $(compress_threshold)")
     end
     normalized_background = normalize_background(;
         background = background,
@@ -340,11 +369,11 @@ function _callback!(
         cache_ignore_triggered = cache_ignore_triggered,
         manager = manager
     )
-    check_callback(func, app, deps; on_error = on_error, background = normalized_background)
+    check_callback(func, app, deps; on_error = on_error, background = normalized_background, stream = stream)
     resolved_prevent_initial = _resolve_prevent_initial_call(app, deps, prevent_initial_call)
     normalized_running = normalize_running(running)
 
-    out_symbol = Symbol(output_string(deps))
+    out_symbol = Symbol(out_str)
     check_duplicate_outputs(app, deps, out_symbol)
 
     callback_func = make_callback_func!(app, func, deps)
@@ -356,7 +385,13 @@ function _callback!(
             resolved_prevent_initial;
             running = normalized_running,
             on_error = on_error,
-            background = normalized_background
+            background = normalized_background,
+            hidden = hidden,
+            websocket = websocket,
+            persistent = persistent,
+            stream = stream,
+            compress_payload = compress_payload,
+            compress_threshold = compress_threshold
         )
     )
     if !isnothing(normalized_background) && !isnothing(normalized_background.cancel)
@@ -364,6 +399,7 @@ function _callback!(
     end
     # As in Python, the endpoint calls the user's function directly with the JSON arguments.
     isnothing(api_endpoint) || _register_api_endpoint!(app, api_endpoint, func)
+    isnothing(mcp_enabled) || mcp_tool!(app, out_symbol; enabled = mcp_enabled)
     return app.callbacks
 end
 
@@ -390,7 +426,7 @@ function make_callback_func!(app::DashApp, func::String, deps::CallbackDeps)
     return ClientsideFunction(namespace, function_name)
 end
 
-function check_callback(func, app::DashApp, deps::CallbackDeps; on_error = nothing, background = nothing)
+function check_callback(func, app::DashApp, deps::CallbackDeps; on_error = nothing, background = nothing, stream::Bool = false)
     isempty(deps.input) && error("The callback method requires that one or more properly formatted inputs are passed.")
 
     if !isnothing(on_error) && isempty(methods(on_error))
@@ -399,7 +435,7 @@ function check_callback(func, app::DashApp, deps::CallbackDeps; on_error = nothi
 
     check_wildcards(deps)
 
-    extra_args = (!isnothing(background) && !isnothing(background.progress)) ? 1 : 0
+    extra_args = ((!isnothing(background) && !isnothing(background.progress)) ? 1 : 0) + (stream ? 1 : 0)
     args_count = length(deps.state) + length(deps.input) + extra_args
 
     check_callback_func(func, args_count)

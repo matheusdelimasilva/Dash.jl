@@ -20,4 +20,12 @@ struct DashConfig
     use_pages ::Bool
     include_pages_meta ::Bool
     health_endpoint ::Union{String, Nothing}
+    websocket_callbacks ::Bool
+    websocket_allowed_origins ::Vector{String}
+    websocket_inactivity_timeout ::Int
+    websocket_heartbeat_interval ::Int
+    websocket_batch_delay ::Float64
+    stream_keepalive_interval ::Union{Int, Nothing}
+    stream_poll_interval ::Int
+    stream_multiplexed ::Bool
 end

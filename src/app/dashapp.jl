@@ -1,4 +1,5 @@
 import DataStructures: OrderedDict
+import UUIDs
 
 const default_index = """<!DOCTYPE html>
 <html>
@@ -49,6 +50,8 @@ mutable struct DashApp
     on_error ::Union{Nothing, Function}
     hooks ::Any # per-app state of the global `Dash.Hooks` (nothing until a handler is built)
     api_endpoints ::Dict{String, Any} # absolute path => function, see `_register_api_endpoint!`
+    signing_secret ::Vector{UInt8}
+    stream_hub ::Any # lazily initialized StreamHub for multiplexed streaming
 
     function DashApp(
         root_path,
@@ -62,6 +65,10 @@ mutable struct DashApp
         routing_callback_inputs = OrderedDict{Symbol, Dependency}(),
         on_error::Union{Nothing, Function} = nothing,
     )
+        env_secret = get(ENV, "DASH_SECRET_KEY", "")
+        signing_secret = isempty(env_secret) ?
+            Vector{UInt8}(reinterpret(UInt8, UInt128[UUIDs.uuid4().value, UUIDs.uuid4().value])) :
+            Vector{UInt8}(env_secret)
         return new(
             root_path,
             is_interactive,
@@ -83,6 +90,8 @@ mutable struct DashApp
             on_error,
             nothing,
             Dict{String, Any}(),
+            signing_secret,
+            nothing,
         )
     end
 
@@ -233,7 +242,8 @@ function enable_dev_tools!(app::DashApp; debug = nothing,
             dev_tools_hot_reload_watch_interval = nothing,
             dev_tools_hot_reload_max_retry = nothing,
             dev_tools_silence_routes_logging = nothing,
-            dev_tools_prune_errors = nothing)
+            dev_tools_prune_errors = nothing,
+            dev_tools_disable_version_check = nothing)
     @env_default!(debug, Bool, true)
     setfield!(app, :devtools, DevTools(
         debug;
@@ -245,7 +255,8 @@ function enable_dev_tools!(app::DashApp; debug = nothing,
         hot_reload_watch_interval = dev_tools_hot_reload_watch_interval,
         hot_reload_max_retry = dev_tools_hot_reload_max_retry,
         silence_routes_logging = dev_tools_silence_routes_logging,
-        prune_errors = dev_tools_prune_errors
+        prune_errors = dev_tools_prune_errors,
+        disable_version_check = dev_tools_disable_version_check
     ))
 end
 
@@ -425,7 +436,17 @@ function dash(;
         routing_callback_inputs = nothing,
         on_error::Union{Nothing, Function} = nothing,
         health_endpoint::Union{Nothing, AbstractString} = nothing,
-        background_callback_manager = nothing
+        background_callback_manager = nothing,
+        websocket_callbacks::Bool = false,
+        websocket_allowed_origins::AbstractVector{<:AbstractString} = String[],
+        websocket_inactivity_timeout::Integer = 300_000,
+        websocket_heartbeat_interval::Integer = 30_000,
+        websocket_batch_delay::Real = 0.005,
+        stream_keepalive_interval::Union{Integer, Nothing} = 15_000,
+        stream_poll_interval::Integer = 100,
+        stream_multiplexed::Bool = true,
+        mcp_enabled::Bool = dash_env(Bool, "mcp_enabled", false),
+        mcp_path::AbstractString = dash_env("mcp_path", "_mcp")
     )
 
         check_index_string(index_string)
@@ -453,7 +474,15 @@ function dash(;
             update_title,
             use_pages_bool,
             Bool(include_pages_meta),
-            isnothing(health_endpoint) ? nothing : String(health_endpoint)
+            isnothing(health_endpoint) ? nothing : String(health_endpoint),
+            websocket_callbacks,
+            String[String(o) for o in websocket_allowed_origins],
+            Int(websocket_inactivity_timeout),
+            Int(websocket_heartbeat_interval),
+            Float64(websocket_batch_delay),
+            isnothing(stream_keepalive_interval) ? nothing : Int(stream_keepalive_interval),
+            Int(stream_poll_interval),
+            stream_multiplexed
         )
         result = DashApp(
             app_root_path(),
@@ -472,5 +501,6 @@ function dash(;
         end
         isnothing(background_callback_manager) ||
             set_background_manager!(result, background_callback_manager)
+        mcp_enabled && enable_mcp!(result; path = mcp_path)
     return result
 end

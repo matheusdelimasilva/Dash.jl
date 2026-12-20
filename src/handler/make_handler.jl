@@ -1,6 +1,9 @@
 include("processors/api.jl")
 include("processors/assets.jl")
+include("processors/compression.jl")
 include("processors/callback.jl")
+include("processors/streaming.jl")
+include("processors/websocket.jl")
 include("processors/dependecies.jl")
 include("processors/index.jl")
 include("processors/layout.jl")
@@ -132,6 +135,7 @@ end
 function make_handler(app::DashApp, registry::ResourcesRegistry; check_layout = false)
     Hooks.apply!(app)
     app.use_pages && setup_pages!(app)
+    _get_stream_hub(app)
 
     state = HandlerState(app, registry)
     prefix = get_setting(app, :routes_pathname_prefix)

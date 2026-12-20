@@ -33,7 +33,8 @@ function run_server(app::DashApp,
             dev_tools_hot_reload_watch_interval = nothing,
             dev_tools_hot_reload_max_retry = nothing,
             dev_tools_silence_routes_logging = nothing,
-            dev_tools_prune_errors = nothing
+            dev_tools_prune_errors = nothing,
+            dev_tools_disable_version_check = nothing
             )
     @env_default!(debug, Bool, false)
     enable_dev_tools!(app,
@@ -46,15 +47,40 @@ function run_server(app::DashApp,
         dev_tools_hot_reload_watch_interval = dev_tools_hot_reload_watch_interval,
         dev_tools_hot_reload_max_retry = dev_tools_hot_reload_max_retry,
         dev_tools_silence_routes_logging = dev_tools_silence_routes_logging,
-        dev_tools_prune_errors = dev_tools_prune_errors
+        dev_tools_prune_errors = dev_tools_prune_errors,
+        dev_tools_disable_version_check = dev_tools_disable_version_check
     )
 
     start_server = () -> begin
         dash_handler = make_handler(app)
-        serve_request = HTTP.Handlers.streamhandler(request -> fetch(Threads.@spawn dash_handler(request)))
+        hub = _get_stream_hub(app)
+        hub.shutdown[] = false
+        prefix = get_setting(app, :routes_pathname_prefix)
+        ws_path = string(prefix, "_dash-ws-callback")
+        cb_path = string(prefix, "_dash-update-component")
         function handler(stream)
-            stream.message.context[:dash_remote] = string(first(Sockets.getpeername(stream)))
-            return serve_request(stream)
+            req = stream.message
+            req.context[:dash_remote] = string(first(Sockets.getpeername(stream)))
+            req_path = HTTP.URI(req.target).path
+
+            if HTTP.WebSockets.isupgrade(req) && req_path == ws_path
+                return _handle_ws_upgrade!(stream, app)
+            end
+
+            req.body = read(stream)
+            HTTP.closeread(stream)
+
+            if req.method == "POST" && req_path == cb_path
+                if _try_handle_stream_http!(stream, req, app)
+                    return nothing
+                end
+            end
+
+            req.response = fetch(Threads.@spawn dash_handler(req))
+            req.response.request = req
+            HTTP.startwrite(stream)
+            write(stream, req.response.body)
+            return nothing
         end
         server = Sockets.listen(get_inetaddr(host, port))
         task = @async HTTP.serve(handler, host, port; server = server, stream = true)
@@ -72,6 +98,7 @@ function run_server(app::DashApp,
         try
             wait(task)
         catch e
+            shutdown_active_streams!(app)
             close(server)
             if e isa InterruptException
                 println("finished")

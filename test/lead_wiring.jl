@@ -54,3 +54,41 @@ post_json(handler, path, body) = handler(HTTP.Request("POST", path,
     @test sort(collect(keys(seen))) == ["c1", "c2", "c3", "c4"]
     @test all(seen["c$t"]["value"] == 500 for t in 1:4)
 end
+
+@testset "P2 wiring: mcp keywords, version check, grouped stream" begin
+    Dash.Hooks.clear!()
+    app = dash(mcp_enabled = true)
+    app.layout = html_div([dcc_input(id = "q", value = "x"), html_div(id = "shown"), html_div(id = "secret")])
+    callback!(app, Output("shown", "children"), Input("q", "value")) do q; q; end
+    callback!(app, Output("secret", "children"), Input("q", "value"); mcp_enabled = false) do q; q; end
+    handler = make_handler(app)
+    rpc(method, id) = Dash.HttpHelpers.handle(handler, HTTP.Request("POST", "/_mcp",
+        ["Content-Type" => "application/json"],
+        JSON3.write(Dict("jsonrpc" => "2.0", "id" => id, "method" => method, "params" => Dict()))))
+    @test rpc("initialize", 1).status == 200
+    tools = JSON3.read(String(rpc("tools/list", 2).body)).result.tools
+    described = join([string(t.name, " ", get(t, :description, "")) for t in tools], "\n")
+    @test occursin("shown", described)
+    @test !occursin("secret", described)
+    Dash.Hooks.clear!()
+
+    plain = dash()
+    plain.layout = html_div("x")
+    enable_dev_tools!(plain; debug = true, dev_tools_disable_version_check = false)
+    config = JSON3.read(match(r"<script id=\"_dash-config\" type=\"application/json\">(.*?)</script>"s,
+                              Dash.config_html(plain))[1])
+    @test config.disable_version_check == true   # no DASH_VERSION_URL: never contact Plotly
+    withenv("DASH_VERSION_URL" => "https://example.invalid/v") do
+        c = JSON3.read(match(r">(.*)</script>"s, Dash.config_html(plain))[1])
+        @test c.disable_version_check == false
+        @test c.dash_version_url == "https://example.invalid/v"
+    end
+
+    streamed = dash()
+    streamed.layout = html_div([dcc_input(id = "n", value = 1), html_div(id = "o")])
+    callback!(streamed; outputs = (o = Output("o", "children"),), inputs = (n = Input("n", "value"),),
+              stream = true) do emit, args
+        emit((o = args.n,))
+    end
+    @test length(streamed.callbacks) == 1
+end

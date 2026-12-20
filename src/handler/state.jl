@@ -30,8 +30,16 @@ function _callback_dependency_spec(callback::Callback)
         output = output_string(callback.dependencies),
         clientside_function = _dep_clientside_func(callback.func),
         prevent_initial_call = callback.prevent_initial_call,
-        no_output = isempty(callback.dependencies.output)
+        no_output = isempty(callback.dependencies.output),
+        hidden = callback.hidden,
+        websocket = callback.websocket,
+        persistent = callback.persistent,
+        compress_payload = callback.compress_payload,
+        compress_threshold = callback.compress_threshold,
     )
+    if callback.stream
+        spec = merge(spec, (stream = true,))
+    end
     if !isnothing(callback.running)
         spec = merge(spec, (running = callback.running,))
     end
@@ -50,8 +58,22 @@ function _dependencies_json(app::DashApp)
     return JSON3.write(result)
 end
 
+function _ensure_worker_resources!(app_resources::ApplicationResources, registry::ResourcesRegistry)
+    renderer_pkg = get_dash_renderer_pkg(registry)
+    ns_files = get!(app_resources.files, "dash_renderer") do
+        NamespaceFiles(renderer_pkg.path)
+    end
+    for rel in ("dash-renderer/build/dash-ws-worker.js", "dash-renderer/build/dash-stream-worker.js")
+        if isfile(joinpath(renderer_pkg.path, rel))
+            push!(ns_files.files, rel)
+        end
+    end
+    return app_resources
+end
+
 function _cache_tuple(app::DashApp, registry::ResourcesRegistry)
     app_resources = ApplicationResources(app, registry)
+    _ensure_worker_resources!(app_resources, registry)
     index_string::String = index_page(app, app_resources)
     dependencies_json = _dependencies_json(app)
     return (app_resources, index_string, dependencies_json)

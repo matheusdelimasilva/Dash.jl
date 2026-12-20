@@ -78,6 +78,8 @@ const State = Dependency{TraitState}
 const Output = Dependency{TraitOutput}
 
 JSON3.StructTypes.StructType(::Type{<:Dependency}) = JSON3.StructTypes.Struct()
+# Keep the legacy `{id, property}` JSON shape; the renderer gets these flags from `dependency_tuple`.
+JSON3.StructTypes.excludes(::Type{<:Dependency}) = (:allow_duplicate, :allow_optional, :partial_pattern)
 
 """
     Base.==(a::Dependency, b::Dependency)
@@ -194,6 +196,27 @@ function Base.showerror(io::IO, ex::BackgroundCallbackError)
     end
 end
 
+struct StreamCallbackError <: Exception
+    msg::String
+end
+Base.showerror(io::IO, ex::StreamCallbackError) = print(io, "StreamCallbackError: ", ex.msg)
+
+struct WebSocketCallbackError <: Exception
+    msg::String
+end
+Base.showerror(io::IO, ex::WebSocketCallbackError) = print(io, "WebSocketCallbackError: ", ex.msg)
+
+struct WebsocketDisconnected <: Exception
+    msg::String
+end
+WebsocketDisconnected() = WebsocketDisconnected("WebSocket connection is closed.")
+Base.showerror(io::IO, ex::WebsocketDisconnected) = print(io, "WebsocketDisconnected: ", ex.msg)
+
+struct PayloadDecompressionError <: Exception
+    msg::String
+end
+Base.showerror(io::IO, ex::PayloadDecompressionError) = print(io, "PayloadDecompressionError: ", ex.msg)
+
 struct Callback
     func ::Union{Function, ClientsideFunction}
     dependencies ::CallbackDeps
@@ -201,21 +224,49 @@ struct Callback
     running ::Union{Nothing, RunningSpec}
     on_error ::Any
     background ::Union{Nothing, BackgroundSpec}
+    hidden ::Union{Nothing, Bool}
+    websocket ::Bool
+    persistent ::Bool
+    stream ::Bool
+    compress_payload ::Bool
+    compress_threshold ::Int
     function Callback(
         func::Union{Function, ClientsideFunction},
         dependencies::CallbackDeps,
         prevent_initial_call::Bool;
         running::Union{Nothing, RunningSpec} = nothing,
         on_error = nothing,
-        background::Union{Nothing, BackgroundSpec} = nothing
+        background::Union{Nothing, BackgroundSpec} = nothing,
+        hidden::Union{Nothing, Bool} = nothing,
+        websocket::Bool = false,
+        persistent::Bool = false,
+        stream::Bool = false,
+        compress_payload::Bool = false,
+        compress_threshold::Integer = 5_000,
     )
-        return new(func, dependencies, prevent_initial_call, running, on_error, background)
+        return new(
+            func,
+            dependencies,
+            prevent_initial_call,
+            running,
+            on_error,
+            background,
+            hidden,
+            websocket,
+            persistent,
+            stream,
+            compress_payload,
+            Int(compress_threshold),
+        )
     end
 end
 
 is_multi_out(cb::Callback) = cb.dependencies.multi_out == true
 has_no_output(cb::Callback) = isempty(cb.dependencies.output)
 is_background(cb::Callback) = !isnothing(cb.background)
+is_stream(cb::Callback) = cb.stream
+is_websocket(cb::Callback) = cb.websocket
+is_hidden(cb::Callback) = cb.hidden === true
 get_output(cb::Callback) = cb.dependencies.output
 get_output(cb::Callback, i) = cb.dependencies.output[i]
 first_output(cb::Callback) = isempty(cb.dependencies.output) ? nothing : first(cb.dependencies.output)

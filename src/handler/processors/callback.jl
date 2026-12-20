@@ -263,7 +263,49 @@ function process_callback(request::HTTP.Request, state::HandlerState)
         _terminate_app_jobs!(app, old_jobs)
     end
 
-    params = JSON3.read(String(request.body))
+    params = try
+        _read_callback_body(request)
+    catch err
+        if err isa PayloadDecompressionError
+            return HTTP.Response(
+                400,
+                ["Content-Type" => "application/json"],
+                Vector{UInt8}(JSON3.write((error = err.msg,))),
+            )
+        end
+        rethrow(err)
+    end
+
+    # Multiplexed streaming control messages (streamDownlink / streamCancel)
+    downlink = get(params, :streamDownlink, nothing)
+    if !isnothing(downlink)
+        if !get_setting(app, :stream_multiplexed)
+            return HTTP.Response(403)
+        end
+        connection_id = get_stream_connection_id(app, request)
+        isnothing(connection_id) && return HTTP.Response(403)
+        from_val = get(downlink, :from, 0)
+        from_seq = isnothing(from_val) ? 0 : Int(from_val)
+        hub = _get_stream_hub(app)
+        sub_info = _hub_subscribe!(hub, connection_id, from_seq)
+        io = IOBuffer()
+        if sub_info.gap
+            write(io, _STREAM_RESET_LINE)
+        else
+            for (_, line) in sub_info.replay
+                write(io, line)
+            end
+        end
+        _hub_unsubscribe!(hub, connection_id, sub_info.sub, sub_info.token)
+        return HTTP.Response(200, copy(STREAM_HEADERS), take!(io))
+    end
+
+    cancel = get(params, :streamCancel, nothing)
+    if !isnothing(cancel)
+        req_id = String(get(cancel, :requestId, ""))
+        return _handle_stream_cancel!(app, request, req_id)
+    end
+
     inputs = get(params, :inputs, [])
     cb_state = get(params, :state, [])
     output = Symbol(params[:output])
@@ -282,7 +324,18 @@ function process_callback(request::HTTP.Request, state::HandlerState)
             end
         end
         changedProps = get(params, :changedPropIds, [])
-        if is_background(cb)
+        if is_stream(cb)
+            stream_conn = get(params, :streamConnection, nothing)
+            if !isnothing(stream_conn)
+                req_id = String(get(stream_conn, :requestId, ""))
+                return _handle_stream_uplink!(
+                    app, cb, output, outputs_list, inputs, cb_state, changedProps, request, req_id
+                )
+            end
+            return _buffer_direct_stream(
+                app, cb, output, outputs_list, inputs, cb_state, changedProps, request
+            )
+        elseif is_background(cb)
             cache_key_param = _query_param_first(request.target, "cacheKey")
             if isnothing(cache_key_param)
                 cb_result = _start_background_callback(
