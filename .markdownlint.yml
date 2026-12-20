@@ -15,3 +15,10 @@ MD032: false
 
 # MD033 Inline HTML
 MD033: false
+
+# MD024 Repeated headings are fine across releases in CHANGELOG.md
+MD024:
+  siblings_only: true
+
+# MD060 Table pipe alignment
+MD060: false

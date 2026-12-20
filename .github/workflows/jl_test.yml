@@ -1,20 +1,93 @@
 name: Julia tests
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
+    name: Julia ${{ matrix.version }}
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        jl_version: ["1.6", "1.8", "1.9", "1.10", "1.11"]
+        # The compat floor (lts) and the latest release.
+        version: ["lts", "1"]
+    env:
+      # Background, streaming and concurrency tests expect more than one thread.
+      JULIA_NUM_THREADS: "2"
     steps:
-      - uses: actions/checkout@v2
-      - uses: julia-actions/setup-julia@v1
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
         with:
-          version: ${{ matrix.jl_version }}
+          version: ${{ matrix.version }}
+      - uses: julia-actions/cache@v2
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
         with:
           annotate: true
+
+  dashapp:
+    # The 11-page app written for Dash.jl 1.5, run unchanged against this fork.
+    # `[sources]` in the example's Project.toml needs Julia 1.11+, hence "1".
+    name: DashApp compatibility (strict)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      JULIA_NUM_THREADS: "2"
+      DASHAPP_STRICT: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: "1"
+      - uses: julia-actions/cache@v2
+      - name: Test examples/DashApp
+        run: julia --project=examples/DashApp -e 'using Pkg; Pkg.instantiate(); Pkg.test()'
+
+  browser:
+    name: Chromium checks (DashApp and parity demo)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      JULIA_NUM_THREADS: "2"
+      DASH_DEBUG: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: "1"
+      - uses: julia-actions/cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install Playwright
+        working-directory: examples/DashApp/test/browser
+        run: npm ci && npx playwright install --with-deps chromium
+      - name: Instantiate examples
+        run: |
+          julia --project=examples/DashApp -e 'using Pkg; Pkg.instantiate()'
+          julia --project=examples/parity -e 'using Pkg; Pkg.instantiate()'
+      - name: Start servers
+        run: |
+          PORT=8050 nohup julia --project=examples/DashApp examples/DashApp/run.jl > dashapp.log 2>&1 &
+          PORT=8052 nohup julia --project=examples/parity examples/parity/parity.jl > parity.log 2>&1 &
+          for port in 8050 8052; do
+            for i in $(seq 1 300); do curl -sf -o /dev/null "http://127.0.0.1:$port/" && break; sleep 2; done
+            curl -sf -o /dev/null "http://127.0.0.1:$port/" || { tail -50 dashapp.log parity.log; exit 1; }
+          done
+      - name: Smoke test (11 routes and 404)
+        working-directory: examples/DashApp/test/browser
+        run: DASHAPP_URL=http://127.0.0.1:8050 node smoke.mjs
+      - name: Parity demo
+        working-directory: examples/DashApp/test/browser
+        run: DASHAPP_URL=http://127.0.0.1:8052 node parity.mjs
+      - name: Server logs
+        if: failure()
+        run: tail -100 dashapp.log parity.log

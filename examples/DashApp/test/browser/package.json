@@ -1,0 +1,15 @@
+{
+  "name": "dashapp-browser-tests",
+  "private": true,
+  "description": "Playwright (Chromium) browser tests for the DashApp test bench",
+  "license": "UNLICENSED",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "playwright test",
+    "report": "playwright show-report reports/html"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "22.10.2"
+  }
+}

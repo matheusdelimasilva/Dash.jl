@@ -1,44 +1,46 @@
-# Dash for Julia
+# Dash for Julia (Modernized Dash 4.5.2 Fork)
 
-[![Juila tests](https://github.com/plotly/Dash.jl/actions/workflows/jl_test.yml/badge.svg?query=branch%3Adev)](https://github.com/plotly/Dash.jl/actions/workflows/jl_test.yml?query=branch%3Adev)
-[![CircleCI](https://img.shields.io/circleci/build/github/plotly/Dash.jl/dev.svg)](https://circleci.com/gh/plotly/Dash.jl/tree/dev)
-[![GitHub](https://img.shields.io/github/license/plotly/Dash.jl.svg?color=dark-green)](https://github.com/plotly/Dash.jl/blob/master/LICENSE)
-[![GitHub commit activity](https://img.shields.io/github/commit-activity/y/plotly/Dash.jl.svg?color=dark-green)](https://github.com/plotly/Dash.jl/graphs/contributors)
+[![GitHub](https://img.shields.io/github/license/matheusdelimasilva/Dash.jl.svg?color=dark-green)](https://github.com/matheusdelimasilva/Dash.jl/blob/modernization/LICENSE)
 
-<div align="center">
-  <a href="https://dash.plotly.com/project-maintenance">
-    <img src="https://dash.plotly.com/assets/images/maintained-by-community.png" width="400px" alt="Maintained by the Plotly Community">
-  </a>
-</div>
+#### Create modern, interactive analytical web applications in Julia
 
-#### Create beautiful, analytic applications in Julia
+Built on top of **Dash 4.5.2** (renderer `3.5.5`), **React 18.3.1**, **Plotly.js 4.3.1**, and **HTTP.jl**, this modernized fork of `plotly/Dash.jl` brings Dash 3/4 capabilities to Julia while staying drop-in compatible with existing Dash.jl 1.5 apps.
 
-Built on top of Plotly.js, React and HTTP.jl, [Dash](https://plotly.com/dash/) ties modern UI elements like dropdowns, sliders, and graphs directly to your analytical Julia code.
-
-Just getting started? Check out the [Dash for Julia User Guide](https://dash.plotly.com/julia)! If you can't find documentation there, then check out the unofficial [contributed examples](https://github.com/plotly/Dash.jl/issues/50) or check out source code from [demo applications](https://dash.gallery) in Python and then reference the Julia syntax style.
-
-## Other resources
-
-* <https://community.plotly.com/c/plotly-r-matlab-julia-net/julia/23>
-* <https://discourse.julialang.org/tag/dash>
-
-## Project Status
-
-Julia components can be generated in tandem with Python and R components. Interested in getting involved with the project? Sponsorship is a great way to accelerate the progress of open source projects like this one; please feel free to [reach out to us](https://plotly.com/consulting-and-oem/)!
+Moving from upstream `Dash.jl` 1.5? Read the **[Transition Manual](TRANSITION_MANUAL.md)** for a full migration guide, before/after examples, MCP testing instructions, and known differences from Python Dash 4.5.2.
 
 ## Installation
 
-To install the most recently released version:
+> **Important:** This fork is distributed **by repository URL, not the Julia General registry**, because it keeps the original `Dash` package name and UUID (`1b08a953-4be3-4667-9a23-3db579824955`).
+
+Install directly from GitHub (the default branch is `modernization`):
 
 ```julia
-pkg> add Dash
+using Pkg
+Pkg.add(url = "https://github.com/matheusdelimasilva/Dash.jl")
 ```
 
-To install the latest (stable) development version instead:
+**Companion packages:**
+- **AG Grid (`DashAgGrid.jl`):** The modern replacement for `dash_datatable` (bundling `dash-ag-grid` 31.3.1) lives at <https://github.com/matheusdelimasilva/DashAgGrid.jl> and installs the same way:
 
-```julia
-pkg> add Dash#dev
-```
+  ```julia
+  Pkg.add(url = "https://github.com/matheusdelimasilva/DashAgGrid.jl")
+  ```
+
+- **Bootstrap Components (`DashBootstrapComponents.jl`):** The registered `DashBootstrapComponents` **1.4.1** package keeps working unchanged because it depends on `Dash` by UUID:
+
+  ```julia
+  Pkg.add("DashBootstrapComponents")
+  ```
+
+## Highlights in `1.6.0-DEV`
+
+- **Up-to-date front end:** Dash 4.5.2, React 18.3.1, Plotly.js 4.3.1 (with automatic copy-on-write translation of legacy `*mapbox` traces, `layout.mapbox`, and string titles), plus new `dcc_*` component props (`dcc_dropdown` component labels/`debounce`/`search_order`, `dcc_loading` delays/`target_components`/`custom_spinner`, `dcc_upload` folder uploads, `dcc_button`, slider tooltip templates).
+- **Modern callbacks:** `Patch()` partial updates, `set_props`, no-output callbacks, `allow_duplicate`, `running`, per-callback and app-level `on_error`, grouped/named `callback!(app; outputs = ..., inputs = ..., state = ...)`, richer `callback_context()` (`triggered_id`, `args_grouping`, `outputs_grouping`, request headers/cookies/path/args/origin/remote), and pattern-matching improvements (`MATCH` in inputs without `MATCH` in outputs, `partial_pattern`, `allow_optional`).
+- **Async, background, streaming & WebSocket callbacks:** concurrent `Threads.@spawn` execution, in-process `TaskBackgroundCallbackManager` (`background = true`, `progress`, `cancel`, `cache`/`cache_by`), incremental NDJSON streaming (`stream = true`), and bidirectional WebSocket callbacks (`websocket = true`, `ws_set_prop`, `ws_get_prop`).
+- **Multi-page apps (`Pages`):** opt-in `dash(use_pages = true)`, `register_page!`, path templates (`/report/<id>`), query kwargs, `redirect_from`, per-page titles/social meta tags, custom 404, `page_container()`, `page_registry(app)`, `validation_layout`, and vector `app.layout` — coexisting with legacy manual `dcc_location` routers.
+- **Server, plugins & tooling:** `Dash.Hooks` plugin system, `health_endpoint`, `api_endpoint`, `remount`, request gzip compression (`compress_payload`), `hidden` callbacks, social meta tags, inline IJulia/Pluto notebooks (`jupyter_display`), and a built-in Streamable HTTP **MCP server** (`dash(mcp_enabled = true)` / `enable_mcp!`).
+
+Run apps with multiple Julia threads (`julia -t 2` or `julia -t auto`) whenever you use CPU-bound, background, streaming, or WebSocket callbacks so long computations never stall HTTP responses.
 
 ## Usage
 
@@ -52,20 +54,22 @@ app = dash(external_stylesheets = ["https://codepen.io/chriddyp/pen/bWLwgP.css"]
 app.layout = html_div() do
     html_h1("Hello Dash"),
     html_div("Dash.jl: Julia interface for Dash"),
-    dcc_graph(id = "example-graph",
-              figure = (
-                  data = [
-                      (x = [1, 2, 3], y = [4, 1, 2], type = "bar", name = "SF"),
-                      (x = [1, 2, 3], y = [2, 4, 5], type = "bar", name = "Montréal"),
-                  ],
-                  layout = (title = "Dash Data Visualization",)
-              ))
+    dcc_graph(
+        id = "example-graph",
+        figure = (
+            data = [
+                (x = [1, 2, 3], y = [4, 1, 2], type = "bar", name = "SF"),
+                (x = [1, 2, 3], y = [2, 4, 5], type = "bar", name = "Montréal"),
+            ],
+            layout = (title = (text = "Dash Data Visualization",),),
+        ),
+    )
 end
 
 run_server(app)
 ```
 
-__then go to `http://127.0.0.1:8050` in your browser to view the Dash app!__
+Then open `http://127.0.0.1:8050` in your browser.
 
 ### Basic Callback
 
@@ -86,9 +90,9 @@ end
 run_server(app)
 ```
 
-* You can make your Dash app interactive by registering callbacks with the `callback!` function.
-* Outputs and inputs (and states, see below) of callback can be `Output`, `Input`, `State` objects or splats / vectors of this objects.
-* Callback functions must have the signature ``(inputs..., states...)``, and provide a return value with the same number elements as the number of `Output`s to update.
+- Register interactivity with `callback!`.
+- Dependencies can be passed flat (`Output(...), Input(...), State(...)`), as vectors, or grouped by name (`callback!(app; outputs = ..., inputs = ..., state = ...)`).
+- No-output callbacks (`callback!(app, Input(...))`) are supported for side effects and `set_props`.
 
 ### States and Multiple Outputs
 
@@ -103,33 +107,82 @@ app.layout = html_div() do
     html_div(id = "my-div2")
 end
 
-callback!(app,
-          Output("my-div","children"),
-          Output("my-div2","children"),
-          Input("my-id", "value"),
-          State("my-id", "type")) do input_value, state_value
-    return ("You've entered $(input_value) in input with type $(state_value)",
-            "You've entered $(input_value)")
+callback!(
+    app,
+    Output("my-div", "children"),
+    Output("my-div2", "children"),
+    Input("my-id", "value"),
+    State("my-id", "type"),
+) do input_value, state_value
+    return (
+        "You've entered $(input_value) in input with type $(state_value)",
+        "You've entered $(input_value)",
+    )
 end
 
 run_server(app)
 ```
 
-## Comparison with original Python syntax
+### Modern Callback Features (`Patch`, `set_props`, `allow_duplicate`, `running`)
+
+```julia
+using Dash
+
+app = dash()
+app.layout = html_div([
+    html_button("Add", id = "add", n_clicks = 0),
+    html_button("Clear", id = "clear", n_clicks = 0),
+    html_p(id = "status"),
+    html_ul(Any[], id = "items"),
+])
+
+callback!(
+    app,
+    Output("items", "children"),
+    Input("add", "n_clicks");
+    prevent_initial_call = true,
+    running = [(Output("add", "disabled"), true, false)],
+) do n
+    p = Patch()
+    push!(p, html_li("Item #$(n)"))
+    set_props("status", (children = "Added item #$(n)",))
+    return p
+end
+
+callback!(
+    app,
+    Output("items", "children"; allow_duplicate = true),
+    Input("clear", "n_clicks");
+    prevent_initial_call = true,
+) do _
+    set_props("status", (children = "Cleared",))
+    return Any[]
+end
+
+run_server(app)
+```
+
+## Examples
+
+See [`examples/README.md`](examples/README.md) for instructions to run:
+- **[`examples/DashApp/`](examples/DashApp/)** — 11-page legacy Dash.jl 1.5 compatibility app (manual router and opt-in Pages mode) with HTTP and Playwright tests.
+- **[`examples/parity/parity.jl`](examples/parity/parity.jl)** — compact feature demo exercising Pages, `Patch`, `set_props`, `allow_duplicate`, `running`, `on_error`, clientside `Patch`/`set_props`, and new Dash 4 component props.
+
+## Comparison with Python Dash Syntax
 
 ### Component naming
 
-* Python:
+- Python:
 
 ```python
-import dash
+from dash import dcc, html, dash_table
 
-dash.html.Div
-dash.dcc.Graph
-dash.dash_table.DataTable
+html.Div
+dcc.Graph
+dash_table.DataTable
 ```
 
-* Dash.jl:
+- Dash.jl:
 
 ```julia
 using Dash
@@ -141,14 +194,7 @@ dash_datatable
 
 ### Component creation
 
-Just as in Python, functions for declaring components have keyword arguments, which are the same as in Python. ``html_div(id = "my-id", children = "Simple text")``.
-
-For components which declare `children`, two additional signatures are available:
-
-* ``(children; kwargs..)`` and
-* ``(children_maker::Function; kwargs...)``
-
-So one can write ``html_div("Simple text", id = "my-id")`` for simple elements, or choose an abbreviated syntax with `do` syntax for complex elements:
+Components accept the same keyword arguments as Python (`html_div(id = "my-id", children = "Simple text")`). Components with `children` also support positional children (`html_div("Simple text", id = "my-id")`) and `do`-block syntax:
 
 ```julia
 html_div(id = "outer-div") do
@@ -159,57 +205,44 @@ html_div(id = "outer-div") do
 end
 ```
 
-### Application and layout
-
-* Python:
-
-```python
-app = dash.Dash(external_stylesheets=["https://codepen.io/chriddyp/pen/bWLwgP.css"])
-
-app.layout = html.Div(children=[....])
-```
-
-* Dash.jl:
-
-```julia
-app = dash(external_stylesheets = ["https://codepen.io/chriddyp/pen/bWLwgP.css"])
-
-app.layout = html_div() do
-    #= inner content =#
-end
-```
-
 ### Callbacks
 
-* Python:
+- Python:
 
 ```python
-@app.callback(Output('output', 'children'),
-              Input('submit-button', 'n_clicks')],
-              State('state-1', 'value'),
-              State('state-2', 'value'))
+@app.callback(
+    Output("output", "children"),
+    Input("submit-button", "n_clicks"),
+    State("state-1", "value"),
+    State("state-2", "value"),
+)
 def update_output(n_clicks, state1, state2):
-    # logic
+    ...
 ```
 
-* Dash.jl:
+- Dash.jl:
 
 ```julia
-callback!(app,
-          Output("output", "children"),
-          Input("submit-button", "n_clicks")],
-          State("state-1", "value"),
-          State("state-2", "value")) do n_clicks, state1, state2
+callback!(
+    app,
+    Output("output", "children"),
+    Input("submit-button", "n_clicks"),
+    State("state-1", "value"),
+    State("state-2", "value"),
+) do n_clicks, state1, state2
     # logic
 end
 ```
 
 ### JSON
 
-Dash apps transfer data between the browser (aka the frontend) and the Julia process running the app (aka the backend) in JSON.
-Dash.jl uses [JSON3.jl](https://github.com/quinnj/JSON3.jl) for JSON serialization/deserialization.
+Dash.jl uses [JSON3.jl](https://github.com/quinnj/JSON3.jl) for JSON serialization/deserialization:
+- `Vector`s and `Tuple`s serialize to JSON arrays
+- `Dict`s and `NamedTuple`s serialize to JSON objects
 
-Note that JSON3.jl converts
+## Other Resources
 
-* `Vector`s and `Tuple`s to JSON arrays
-* `Dict`s and `NamedTuple`s to JSON objects
+- [Transition Manual](TRANSITION_MANUAL.md)
+- [Dash for Julia User Guide](https://dash.plotly.com/julia)
+- [Plotly Community Forum — Dash for Julia](https://community.plotly.com/c/plotly-r-matlab-julia-net/julia/23)
+- [Julia Discourse — `#dash`](https://discourse.julialang.org/tag/dash)

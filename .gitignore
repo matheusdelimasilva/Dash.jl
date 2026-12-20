@@ -14,3 +14,6 @@ venv
 tmp
 gen_resources/build
 dash-main
+node_modules
+test-results
+examples/DashApp/test/browser/reports

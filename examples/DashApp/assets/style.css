@@ -1,0 +1,35 @@
+/* Loaded automatically from assets/. Kept small: Bootstrap does most of the work. */
+.sidebar { position: sticky; top: 56px; max-height: calc(100vh - 56px); overflow-y: auto; }
+.sidebar .nav-link { padding: .35rem 1rem; border-radius: 0; font-size: .92rem; }
+.sidebar-heading { letter-spacing: .05em; }
+.content-col { min-width: 0; }
+.page-card { transition: transform .15s ease, box-shadow .15s ease; }
+.page-card:hover { transform: translateY(-2px); box-shadow: 0 .5rem 1rem rgba(0,0,0,.12) !important; }
+.feature-badge { font-size: .7rem; }
+.output-pre {
+    font-size: .75rem; max-height: 220px; overflow: auto; margin: .5rem 0 0;
+    padding: .5rem; background: rgba(127,127,127,.08); border-radius: .375rem; white-space: pre-wrap;
+}
+.upload-zone {
+    width: 100%; padding: 1.5rem; text-align: center; border: 2px dashed #adb5bd; border-radius: .5rem;
+    cursor: pointer;
+}
+.bs-demo-box {
+    padding: .4rem .6rem; background: rgba(13,110,253,.1); border: 1px solid rgba(13,110,253,.35);
+    border-radius: .25rem; font-size: .8rem; text-align: center;
+}
+.bs-carousel img { max-height: 220px; object-fit: cover; }
+@media (max-width: 991.98px) { .sidebar { position: static; max-height: none; } }
+
+/* DashTable is not theme-aware: it inherits the page text colour but keeps white cells.
+   Pin a readable palette; inline style_* props from Julia still win over these rules. */
+.dash-table-container .dash-spreadsheet-container .dash-spreadsheet-inner td,
+.dash-table-container .dash-spreadsheet-container .dash-spreadsheet-inner th {
+    color: #212529; background-color: #fff;
+}
+.dash-table-container .dash-spreadsheet-container .dash-spreadsheet-inner input:not([type=radio]):not([type=checkbox]) {
+    color: #212529;
+}
+.dash-table-container .export, .dash-table-container .show-hide {
+    color: #212529;
+}
