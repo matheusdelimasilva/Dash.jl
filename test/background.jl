@@ -1158,4 +1158,72 @@ end
         end
     end
 
+    @testset "Memory: cancelled and abandoned jobs, bounded cache" begin
+        finish = Base.Event()
+        manager = TaskBackgroundCallbackManager(job_ttl = 0.3, cache_maxsize = 2)
+        app = dash(background_callback_manager = manager)
+        app.layout = html_div([dcc_input(id = "in", value = ""), html_div(id = "out"), html_div(id = "cached")])
+        callback!(app, Output("out", "children"), Input("in", "value"); background = true) do v
+            v == "wait" && wait(finish)
+            return "done:$v"
+        end
+        cached_runs = Threads.Atomic{Int}(0)
+        callback!(app, Output("cached", "children"), Input("in", "value"); background = true, cache = true) do v
+            return "$v:$(Threads.atomic_add!(cached_runs, 1) + 1)"
+        end
+        handler = make_handler(app)
+        payload(out, v) = (
+            output = "$out.children", outputs = (id = out, property = "children"),
+            changedPropIds = ["in.value"], inputs = [(id = "in", property = "value", value = v)],
+        )
+        post(out, v; query = "") = Dash.HttpHelpers.handle(handler, HTTP.Request(
+            "POST", "/_dash-update-component" * query, ["Content-Type" => "application/json"], JSON3.write(payload(out, v))))
+        start(out, v; kw...) = JSON3.read(String(post(out, v; kw...).body))
+        poll(out, job) = post(out, nothing; query = "?cacheKey=$(job.cacheKey)&job=$(job.job)")
+        is_finished(job) = !manager.jobs[String(job.job)].running
+        app_jobs() = Dash._get_app_background_state(app).job_managers
+        function run_cached(v)
+            job = start("cached", v)
+            @test timedwait(() -> is_finished(job), 10; pollint = 0.01) === :ok
+            return JSON3.read(String(poll("cached", job).body)).response.cached.children
+        end
+
+        # A cancelled job is forgotten at once, also while its task is still running.
+        waiting = start("out", "wait")
+        start("out", "other"; query = "?cancelJob=$(waiting.job)")
+        @test !haskey(manager.jobs, String(waiting.job))
+        @test !haskey(app_jobs(), String(waiting.job))
+        @test poll("out", waiting).status == 204
+        notify(finish)
+
+        # A finished job nobody collects is kept for `job_ttl`, then dropped by the next start.
+        abandoned = start("out", "abandoned")
+        polled = start("out", "polled")
+        @test timedwait(() -> is_finished(abandoned) && is_finished(polled), 10; pollint = 0.01) === :ok
+        start("out", "x")
+        @test haskey(manager.jobs, String(abandoned.job))
+        sleep(0.4)
+        Dash.get_result!(manager, String(polled.cacheKey), String(polled.job)) # still being polled
+        start("out", "y")
+        @test !haskey(manager.jobs, String(abandoned.job))
+        @test !haskey(app_jobs(), String(abandoned.job))
+        @test JSON3.read(String(poll("out", polled).body)).response.out.children == "done:polled"
+
+        # The cache drops the least recently used result.
+        @test run_cached("a") == "a:1"
+        @test run_cached("b") == "b:2"
+        @test run_cached("a") == "a:1"
+        @test run_cached("c") == "c:3"
+        @test length(manager.cache) == 2
+        @test run_cached("a") == "a:1"
+        @test run_cached("b") == "b:4"
+
+        # `nothing` removes the limits.
+        unlimited = TaskBackgroundCallbackManager(job_ttl = nothing, cache_maxsize = nothing)
+        foreach(i -> Dash._store_cached!(unlimited, string(i), i), 1:200)
+        @test length(unlimited.cache) == 200
+        @test_throws ErrorException TaskBackgroundCallbackManager(cache_maxsize = 0)
+        @test_throws ErrorException TaskBackgroundCallbackManager(job_ttl = -1)
+    end
+
 end

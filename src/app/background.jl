@@ -1,4 +1,5 @@
 import UUIDs
+import DataStructures: OrderedDict
 
 struct _BackgroundUndefined end
 const BACKGROUND_UNDEFINED = _BackgroundUndefined()
@@ -249,6 +250,8 @@ function get_result!(m::AbstractBackgroundCallbackManager, cache_key::AbstractSt
 end
 
 cleanup_job!(::AbstractBackgroundCallbackManager, ::AbstractString) = nothing
+# Whether the manager still tracks `job_id`. Managers that cannot tell keep every job.
+job_known(::AbstractBackgroundCallbackManager, ::AbstractString) = true
 clear_cache!(::AbstractBackgroundCallbackManager) = nothing
 
 # ---------------------------------------------------------------------------
@@ -267,6 +270,7 @@ mutable struct _BackgroundJob
     progress::Any
     pending_props::Dict{String, Dict{String, Any}}
     result::Any
+    last_used::Float64 # when it finished or was last polled, whichever is later
 end
 
 struct _CachedResult
@@ -275,7 +279,8 @@ struct _CachedResult
 end
 
 """
-    TaskBackgroundCallbackManager(; cache_by = nothing, expire = nothing)
+    TaskBackgroundCallbackManager(; cache_by = nothing, expire = nothing,
+        cache_maxsize = 128, job_ttl = 3600)
 
 Default in-process [`AbstractBackgroundCallbackManager`](@ref) that executes background
 callbacks on Julia tasks via `Threads.@spawn` and stores results in memory.
@@ -283,22 +288,37 @@ callbacks on Julia tasks via `Threads.@spawn` and stores results in memory.
 - `cache_by`: optional zero-arg function or collection of zero-arg functions enabling
   result caching for all background callbacks using this manager.
 - `expire`: optional cache entry time-to-live in seconds (`nothing` means no expiry).
+- `cache_maxsize`: most results kept in the cache; the least recently used are dropped first
+  (`nothing` means no limit).
+- `job_ttl`: seconds a finished job is kept for a browser that stopped polling, for example
+  because its tab was closed (`nothing` keeps it forever). Checked whenever a job starts.
 """
 mutable struct TaskBackgroundCallbackManager <: AbstractBackgroundCallbackManager
     cache_by::Union{Nothing, Vector{Any}}
     expire::Union{Nothing, Float64}
+    cache_maxsize::Union{Nothing, Int}
+    job_ttl::Union{Nothing, Float64}
     jobs::Dict{String, _BackgroundJob}
-    cache::Dict{String, _CachedResult}
+    cache::OrderedDict{String, _CachedResult} # least recently used first
     lock::ReentrantLock
 
-    function TaskBackgroundCallbackManager(; cache_by = nothing, expire::Union{Nothing, Real} = nothing)
+    function TaskBackgroundCallbackManager(;
+        cache_by = nothing,
+        expire::Union{Nothing, Real} = nothing,
+        cache_maxsize::Union{Nothing, Integer} = 128,
+        job_ttl::Union{Nothing, Real} = 3600,
+    )
         exp_val = isnothing(expire) ? nothing : Float64(expire)
         !isnothing(exp_val) && exp_val < 0 && error("`expire` must be non-negative or `nothing`.")
+        !isnothing(cache_maxsize) && cache_maxsize < 1 && error("`cache_maxsize` must be positive or `nothing`.")
+        !isnothing(job_ttl) && job_ttl < 0 && error("`job_ttl` must be non-negative or `nothing`.")
         return new(
             _normalize_cache_by(cache_by),
             exp_val,
+            isnothing(cache_maxsize) ? nothing : Int(cache_maxsize),
+            isnothing(job_ttl) ? nothing : Float64(job_ttl),
             Dict{String, _BackgroundJob}(),
-            Dict{String, _CachedResult}(),
+            OrderedDict{String, _CachedResult}(),
             ReentrantLock()
         )
     end
@@ -309,6 +329,32 @@ manager_cache_by(m::TaskBackgroundCallbackManager) = m.cache_by
 function _is_cache_entry_valid(m::TaskBackgroundCallbackManager, entry::_CachedResult)
     isnothing(m.expire) && return true
     return (time() - entry.created_at) <= m.expire
+end
+
+# The helpers below must be called with `m.lock` held.
+
+function _touch_job!(m::TaskBackgroundCallbackManager, job_id::AbstractString)
+    job = get(m.jobs, String(job_id), nothing)
+    isnothing(job) || (job.last_used = time())
+    return job
+end
+
+# Forget finished jobs whose browser never came back for the result.
+function _prune_jobs!(m::TaskBackgroundCallbackManager)
+    isnothing(m.job_ttl) && return nothing
+    now = time()
+    filter!(((_, job),) -> job.running || (now - job.last_used) <= m.job_ttl, m.jobs)
+    return nothing
+end
+
+function _store_cached!(m::TaskBackgroundCallbackManager, key::String, value)
+    delete!(m.cache, key) # reinsert at the most recently used end
+    m.cache[key] = _CachedResult(value, time())
+    filter!(((_, entry),) -> _is_cache_entry_valid(m, entry), m.cache)
+    while !isnothing(m.cache_maxsize) && length(m.cache) > m.cache_maxsize
+        delete!(m.cache, first(keys(m.cache)))
+    end
+    return nothing
 end
 
 function _merge_props!(dest::Dict{String, Dict{String, Any}}, src::Dict{String, Dict{String, Any}})
@@ -359,12 +405,15 @@ function start_job!(
     cached = is_caching_enabled(m, spec)
 
     cached_hit = lock(m.lock) do
+        _prune_jobs!(m)
         if cached && haskey(m.cache, key)
             entry = m.cache[key]
             if _is_cache_entry_valid(m, entry)
+                delete!(m.cache, key)
+                m.cache[key] = entry # now the most recently used
                 job = _BackgroundJob(
                     job_id, key, true, false, false, true,
-                    nothing, nothing, nothing, Dict{String, Dict{String, Any}}(), entry.value
+                    nothing, nothing, nothing, Dict{String, Dict{String, Any}}(), entry.value, time()
                 )
                 m.jobs[job_id] = job
                 return true
@@ -379,7 +428,7 @@ function start_job!(
 
     job = _BackgroundJob(
         job_id, key, cached, true, false, false,
-        nothing, ctx, nothing, Dict{String, Dict{String, Any}}(), BACKGROUND_UNDEFINED
+        nothing, ctx, nothing, Dict{String, Dict{String, Any}}(), BACKGROUND_UNDEFINED, time()
     )
     lock(m.lock) do
         m.jobs[job_id] = job
@@ -419,6 +468,7 @@ function start_job!(
 
         lock(m.lock) do
             job.running = false
+            job.last_used = time()
             if job.cancelled
                 # Cancelled job's result and side effects are discarded.
                 job.progress = nothing
@@ -431,7 +481,7 @@ function start_job!(
                 _drain_ctx_props!(job)
                 job.result = outcome
                 if job.cached && !(outcome isa _BackgroundError)
-                    m.cache[key] = _CachedResult(outcome, time())
+                    _store_cached!(m, key, outcome)
                 end
             end
         end
@@ -446,7 +496,8 @@ end
 
 function terminate_job!(m::TaskBackgroundCallbackManager, job_id::AbstractString)::Bool
     return lock(m.lock) do
-        job = get(m.jobs, String(job_id), nothing)
+        # The running task keeps its own reference and sees `cancelled` when it finishes.
+        job = pop!(m.jobs, String(job_id), nothing)
         isnothing(job) && return false
         job.cancelled = true
         job.running = false
@@ -510,7 +561,7 @@ end
 
 function get_result!(m::TaskBackgroundCallbackManager, cache_key::AbstractString, job_id::AbstractString)
     return lock(m.lock) do
-        job = get(m.jobs, String(job_id), nothing)
+        job = _touch_job!(m, job_id)
         (isnothing(job) || job.cancelled) && return BACKGROUND_UNDEFINED
         return job.result
     end
@@ -522,6 +573,9 @@ function cleanup_job!(m::TaskBackgroundCallbackManager, job_id::AbstractString)
     end
     return nothing
 end
+
+job_known(m::TaskBackgroundCallbackManager, job_id::AbstractString) =
+    lock(() -> haskey(m.jobs, String(job_id)), m.lock)
 
 function clear_cache!(m::TaskBackgroundCallbackManager)
     lock(m.lock) do
@@ -608,6 +662,8 @@ end
 function _record_app_job!(app::DashApp, job_id::AbstractString, manager::AbstractBackgroundCallbackManager)
     state = _get_app_background_state(app)
     lock(state.lock) do
+        # Also forget jobs their manager has dropped since (finished but never collected).
+        filter!(((id, mgr),) -> job_known(mgr, id), state.job_managers)
         state.job_managers[String(job_id)] = manager
         if !(manager in state.managers)
             push!(state.managers, manager)
