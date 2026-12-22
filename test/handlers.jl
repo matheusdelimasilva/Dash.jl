@@ -330,3 +330,29 @@ end
 
 end
 
+@testset "assets stay inside the assets folder" begin
+    mktempdir() do dir
+        assets = mkdir(joinpath(dir, "assets"))
+        mkdir(joinpath(assets, "sub"))
+        write(joinpath(assets, "a.css"), "a{}")
+        write(joinpath(assets, "sub", "b..c.css"), "b{}")
+        outside = joinpath(dir, "outside.txt")
+        write(outside, "outside")
+        symlink(outside, joinpath(assets, "link.txt"))
+
+        # An absolute `assets_folder` wins over the app root in `joinpath`.
+        app = dash(assets_folder = assets)
+        app.layout = html_div()
+        handler = make_handler(app)
+        get_asset(path) = Dash.HttpHelpers.handle(handler, HTTP.Request("GET", "/assets/" * path))
+
+        for (path, body) in ["a.css" => "a{}", "/a.css" => "a{}", "sub/b..c.css" => "b{}", "link.txt" => "outside"]
+            resp = get_asset(path)
+            @test resp.status == 200
+            @test String(resp.body) == body
+        end
+        for path in ["../outside.txt", "sub/../../outside.txt", "..\\outside.txt", "/" * outside, outside, "missing.css", "sub"]
+            @test get_asset(path).status == 404
+        end
+    end
+end
