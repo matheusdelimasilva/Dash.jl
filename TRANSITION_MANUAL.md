@@ -397,7 +397,7 @@ Background callbacks execute asynchronously on Julia tasks (`Threads.@spawn`) so
 using Dash
 
 cache_epoch = Ref(1)
-manager = TaskBackgroundCallbackManager(expire = 300) # optional TTL in seconds
+manager = TaskBackgroundCallbackManager(expire = 300) # optional cache TTL in seconds
 
 app = dash(background_callback_manager = manager)
 app.layout = html_div([
@@ -433,6 +433,7 @@ end
 
 Background callback options and manager API:
 - **Caching:** pass `cache = true` (keyed on callback ID + arguments), `cache_by = [() -> ...]` (zero-arg invalidation functions), `cache_args_to_ignore = [2]` (1-based argument indices), and `cache_ignore_triggered = false` (default `true`). Clear cached entries manually with `clear_cache!(manager)`.
+- **Memory limits:** `TaskBackgroundCallbackManager` keeps at most `cache_maxsize = 128` cached results (least recently used dropped first) and forgets a finished job that nobody has polled for `job_ttl = 3600` seconds. Pass `nothing` to remove either limit. Cancelled jobs are forgotten immediately.
 - **Managers:** configure per-app with `dash(background_callback_manager = mgr)` or `set_background_manager!(app, mgr)`, inspect with `get_background_manager(app)`, or override per callback with `manager = custom_mgr`. Custom distributed/disk managers can subtype `AbstractBackgroundCallbackManager`.
 - **Errors:** unhandled errors in a background task are surfaced as `BackgroundCallbackError` (with `.msg`, `.backtrace`, `.cause`) and are never cached; `on_error` handlers receive the `BackgroundCallbackError` and can recover.
 - **Note:** `progress` and `cancel` dependencies cannot use pattern-matching wildcards.
