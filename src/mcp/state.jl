@@ -180,7 +180,7 @@ _mcp_plain_json(x::Tuple) = Any[_mcp_plain_json(v) for v in x]
 _mcp_plain_json(x) = x
 
 function _mcp_roundtrip_json(value)
-    return _mcp_plain_json(JSON3.read(JSON3.write(value)))
+    return _mcp_plain_json(JSON3.read(dash_json(value)))
 end
 
 function _mcp_normalize_path(path::Union{Nothing, AbstractString})

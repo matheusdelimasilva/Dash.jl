@@ -61,7 +61,7 @@ end
 
 function _queue_ws_json!(outbound::Channel{String}, shutdown_event::Threads.Atomic{Bool}, msg; flush::Bool = false)
     shutdown_event[] && return false
-    ok = _queue_ws_raw!(outbound, shutdown_event, JSON3.write(msg))
+    ok = _queue_ws_raw!(outbound, shutdown_event, dash_json(msg))
     if ok && flush
         _queue_ws_raw!(outbound, shutdown_event, _WS_FLUSH_SIGNAL)
     end
@@ -499,7 +499,7 @@ function handle_websocket_connection(ws, app::DashApp, upgrade_request::HTTP.Req
                 payload = get(message, :payload, Dict{Symbol, Any}())
                 cancel_flag = Threads.Atomic{Bool}(false)
 
-                t = Threads.@spawn begin
+                t = Threads.@spawn try
                     _execute_ws_callback_request!(
                         app,
                         upgrade_request,
@@ -512,6 +512,15 @@ function handle_websocket_connection(ws, app::DashApp, upgrade_request::HTTP.Req
                         payload,
                         cancel_flag,
                     )
+                catch err
+                    # E.g. a result that cannot be serialized. Always answer: the renderer waits.
+                    @error "Error answering WebSocket callback" exception = (err, catch_backtrace())
+                    _queue_ws_json!(outbound, shutdown_event, (
+                        type = "callback_response",
+                        rendererId = renderer_id,
+                        requestId = request_id,
+                        payload = (status = "error", message = sprint(showerror, err)),
+                    ); flush = true)
                 end
                 lock(tasks_lock) do
                     push!(active_cancels, cancel_flag)

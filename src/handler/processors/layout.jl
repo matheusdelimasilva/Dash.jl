@@ -5,6 +5,6 @@ function process_layout(request::HTTP.Request, state::HandlerState)
     return HTTP.Response(
         200,
         ["Content-Type" => "application/json"],
-        body = JSON3.write(layout_data(Hooks.apply_layout(state.app, state.app.layout)))
+        body = dash_json(layout_data(Hooks.apply_layout(state.app, state.app.layout)))
     )
 end

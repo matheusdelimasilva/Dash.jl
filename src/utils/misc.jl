@@ -66,3 +66,48 @@ end
 sort_by_keys(data) =  (;sort!(collect(pairs(data)), by = (x)->x[1])...,)
 
 sorted_json(data) = JSON3.write(sort_by_keys(data))
+
+"""
+    dash_json(value) -> String
+
+JSON for values that come from user code. `NaN`, `Inf` and `-Inf` have no JSON form and become
+`null`, as in Python Dash, so a figure with gaps in its data still renders.
+"""
+function dash_json(value)::String
+    json = JSON3.write(value; allow_inf = true)
+    return occursin("NaN", json) || occursin("Inf", json) ? _nonfinite_to_null(json) : json
+end
+
+# Replace the bare NaN / Infinity / -Infinity tokens `allow_inf` writes. Outside a string, valid
+# JSON has no upper-case N or I and no minus sign without a digit, so those identify the tokens.
+function _nonfinite_to_null(json::String)::String
+    bytes = codeunits(json)
+    n = length(bytes)
+    out = IOBuffer(sizehint = n)
+    in_string = false
+    i = 1
+    while i <= n
+        b = bytes[i]
+        if in_string
+            write(out, b)
+            if b == UInt8('\\') && i < n
+                i += 1
+                write(out, bytes[i])
+            elseif b == UInt8('"')
+                in_string = false
+            end
+            i += 1
+        elseif b == UInt8('N') || b == UInt8('I') || (b == UInt8('-') && i < n && bytes[i + 1] == UInt8('I'))
+            write(out, "null")
+            i += 1
+            while i <= n && isletter(Char(bytes[i]))
+                i += 1
+            end
+        else
+            b == UInt8('"') && (in_string = true)
+            write(out, b)
+            i += 1
+        end
+    end
+    return String(take!(out))
+end

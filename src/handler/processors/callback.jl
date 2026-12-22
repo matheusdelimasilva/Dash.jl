@@ -354,7 +354,7 @@ function process_callback(request::HTTP.Request, state::HandlerState)
                 process_callback_call(app, output, outputs_list, inputs, cb_state)
             end
         end
-        response.body = Vector{UInt8}(JSON3.write(cb_result))
+        response.body = Vector{UInt8}(dash_json(cb_result))
     catch e
         if isa(e, PreventUpdate)
             return HTTP.Response(204)

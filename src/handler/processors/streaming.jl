@@ -169,7 +169,7 @@ function _hub_publish!(hub::StreamHub, connection_id::String, request_id::String
         topic.next_seq += 1
         topic.last_activity = now
 
-        line = JSON3.write((rid = request_id, frame = frame, seq = seq)) * "\n"
+        line = dash_json((rid = request_id, frame = frame, seq = seq)) * "\n"
         push!(topic.buffer, (seq, line))
         if length(topic.buffer) > _STREAM_MAX_BUFFER
             overflow = length(topic.buffer) - _STREAM_MAX_BUFFER
@@ -346,7 +346,7 @@ end
 
 function _serialize_stream_frame(frame)::Tuple{String, Bool}
     try
-        return (JSON3.write(frame) * "\n", false)
+        return (dash_json(frame) * "\n", false)
     catch err
         @error "Failed to serialize streamed callback frame" exception = (err, catch_backtrace())
         err_frame = Dict{Symbol, Any}(
