@@ -681,6 +681,7 @@ Dash.jl includes a Streamable HTTP [Model Context Protocol (MCP)](https://modelc
 - Register plain Julia functions as tools with `mcp_tool!(app, "tool_name"; description = "...") do x::Int ... end` and prompts with `mcp_prompt!(app, "prompt_name"; ...) do ... end`.
 - Exposes read-only resources: `dash://layout`, `dash://components`, and (when present) `dash://pages`, `dash://page-layout/{path}`, and `dash://clientside-callbacks`.
 - Adjust exposure globally with `configure_mcp!(app; include_layout, include_callbacks, include_clientside_callbacks, include_pages, expose_callback_docstrings, cache_by, cache_maxsize)`.
+- **Browser access:** requests from web pages are accepted only from `localhost` origins. Allow others with `configure_mcp!(app; allowed_origins = ["https://tools.example.com"])`; anything else gets `403`. Clients that are not browsers send no `Origin` header and need no setup.
 - **Stateless execution:** calling an MCP tool executes the callback on the server and returns its result to the AI client — it does **not** mutate any open browser session.
 
 ---
