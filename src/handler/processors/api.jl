@@ -24,7 +24,7 @@ function _call_api_function(func, data)
 end
 
 function _api_json_response(status::Int, payload)
-    return HTTP.Response(status, ["Content-Type" => "application/json"], body = JSON3.write(payload))
+    return HTTP.Response(status, ["Content-Type" => "application/json"], body = dash_json(payload))
 end
 
 function process_api_endpoint(func)

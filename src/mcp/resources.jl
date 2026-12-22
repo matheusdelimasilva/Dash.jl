@@ -113,7 +113,7 @@ function mcp_read_resource(app::DashApp, state::MCPAppState, uri::AbstractString
 
     if uri_str == _MCP_URI_LAYOUT && cfg.include_layout
         layout = _mcp_resolved_layout(app)
-        payload = isnothing(layout) ? "null" : JSON3.write(layout_data(layout))
+        payload = isnothing(layout) ? "null" : dash_json(layout_data(layout))
         return _mcp_text_resource_result(_MCP_URI_LAYOUT, payload)
     end
 
@@ -175,7 +175,7 @@ function mcp_read_resource(app::DashApp, state::MCPAppState, uri::AbstractString
         if resolved isa AbstractVector || resolved isa Tuple
             resolved = html_div(collect(resolved))
         end
-        return _mcp_text_resource_result(uri_str, JSON3.write(resolved))
+        return _mcp_text_resource_result(uri_str, dash_json(resolved))
     end
 
     throw(MCPError(-32602, "Unknown resource URI: $(uri_str)"))

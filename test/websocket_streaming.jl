@@ -134,6 +134,9 @@ function _receive_ws_messages!(ws, out::Vector{Any})
     return out
 end
 
+struct _Unserializable end
+JSON3.StructTypes.StructType(::Type{_Unserializable}) = error("cannot be serialized")
+
 @testset "Dash 4.5.2 WebSocket, Streaming, Compression, and Hidden Callbacks" begin
 
     @testset "Method ambiguity check" begin
@@ -1067,6 +1070,41 @@ end
                 msgs = Any[]
                 _receive_ws_messages!(ws, msgs)
                 @test msgs[1].type == "heartbeat_ack"
+            end
+        end
+    end
+
+    @testset "WebSocket callbacks always answer" begin
+        app = dash(websocket_callbacks = true)
+        app.layout = html_div([dcc_input(id = "x"), html_div(id = "y")])
+        callback!(app, Output("y", "children"), Input("x", "value")) do v
+            v == "nan" ? [1.0, NaN] : _Unserializable()
+        end
+
+        _with_live_server(app) do _, ws_base_url, port
+            HTTP.WebSockets.open("$(ws_base_url)/_dash-ws-callback"; headers = ["Origin" => "http://127.0.0.1:$(port)"]) do ws
+                function ask(value)
+                    HTTP.WebSockets.send(ws, JSON3.write((
+                        type = "callback_request", rendererId = "r", requestId = value,
+                        payload = (
+                            output = "y.children", outputs = (id = "y", property = "children"),
+                            inputs = [(id = "x", property = "value", value = value)],
+                            changedPropIds = ["x.value"],
+                        ),
+                    )))
+                    msgs = Any[]
+                    reply = @async _receive_ws_messages!(ws, msgs)
+                    @test timedwait(() -> istaskdone(reply), 10) === :ok
+                    return isempty(msgs) ? nothing : only(msgs)
+                end
+
+                bad = ask("bad")
+                @test !isnothing(bad) && bad.requestId == "bad"
+                @test !isnothing(bad) && bad.payload.status == "error"
+                @test !isnothing(bad) && occursin("cannot be serialized", bad.payload.message)
+                nan = ask("nan")
+                @test !isnothing(nan) && nan.payload.status == "ok"
+                @test !isnothing(nan) && nan.payload.data.response.y.children == [1.0, nothing]
             end
         end
     end
