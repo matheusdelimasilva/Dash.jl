@@ -13,6 +13,9 @@ const _DOWNLINK_ID_RE = r"^[A-Za-z0-9_-]{1,64}$"
 const _STREAM_DOWNLINK_GRACE = 10.0
 const _STREAM_TOPIC_TTL = 300.0
 const _STREAM_MAX_BUFFER = 2048
+# How long a stream waits for its own browser to read before that downlink is dropped.
+const _STREAM_SLOW_CLIENT_GRACE = 5.0
+const _STREAM_SLOW_CLIENT_POLL = 0.005
 
 const _STREAM_ACK_JSON = """{"multi":true,"stream":true}"""
 const _STREAM_CANCEL_ACK_JSON = """{"multi":true,"stream":true,"cancelled":true}"""
@@ -159,7 +162,43 @@ function _cleanup_stale_topics!(hub::StreamHub, now::Float64)
     return nothing
 end
 
+_subscriber_full(sub::Channel) = Base.n_avail(sub) >= sub.sz_max
+
+# Put without ever blocking; callers must hold `hub.lock`, which makes them the only producer.
+function _offer!(sub::Channel{Tuple{Int, String}}, entry::Tuple{Int, String})::Bool
+    (isopen(sub) && !_subscriber_full(sub)) || return false
+    try
+        put!(sub, entry)
+        return true
+    catch
+        return false
+    end
+end
+
+# Backpressure: let a slow browser catch up. Sleeps without `hub.lock`, so only this stream waits.
+function _hub_wait_for_subscribers(hub::StreamHub, connection_id::String, request_id::String)
+    deadline = time() + _STREAM_SLOW_CLIENT_GRACE
+    while !hub.shutdown[] && time() < deadline
+        waiting = lock(hub.lock) do
+            haskey(hub.cancelled, (connection_id, request_id)) && return false
+            topic = get(hub.topics, connection_id, nothing)
+            return !isnothing(topic) && any(s -> isopen(s) && _subscriber_full(s), topic.subscribers)
+        end
+        waiting || return nothing
+        sleep(_STREAM_SLOW_CLIENT_POLL)
+    end
+    return nothing
+end
+
+"""
+Append `frame` to the connection's replay buffer and hand it to its open downlinks.
+
+`hub.lock` is shared by every connection, so nothing may block while holding it. A downlink
+that is still full after the grace period is closed instead: the renderer reconnects from its
+cursor and the replay buffer fills the gap.
+"""
 function _hub_publish!(hub::StreamHub, connection_id::String, request_id::String, frame)
+    _hub_wait_for_subscribers(hub, connection_id, request_id)
     lock(hub.lock) do
         now = time()
         topic = get!(hub.topics, connection_id) do
@@ -177,20 +216,10 @@ function _hub_publish!(hub::StreamHub, connection_id::String, request_id::String
             topic.first_seq = topic.buffer[1][1]
         end
 
-        dead = Channel{Tuple{Int, String}}[]
-        for sub in topic.subscribers
-            if isopen(sub)
-                try
-                    put!(sub, (seq, line))
-                catch
-                    push!(dead, sub)
-                end
-            else
-                push!(dead, sub)
-            end
-        end
+        dead = [sub for sub in topic.subscribers if !_offer!(sub, (seq, line))]
         for sub in dead
             delete!(topic.subscribers, sub)
+            close(sub)
         end
         _cleanup_stale_topics!(hub, now)
         return seq
@@ -698,12 +727,9 @@ function _serve_stream_downlink!(stream::HTTP.Stream, request::HTTP.Request, app
             end
             if !isnothing(keepalive_s) && !closed_flag[] && !hub.shutdown[] && isopen(sub_info.sub)
                 if (time() - last_activity[]) >= keepalive_s
-                    try
-                        put!(sub_info.sub, (0, KEEPALIVE_LINE))
-                        last_activity[] = time()
-                    catch
-                        break
-                    end
+                    # A full queue already has data to send, so skipping the keepalive is fine.
+                    lock(() -> _offer!(sub_info.sub, (0, KEEPALIVE_LINE)), hub.lock)
+                    last_activity[] = time()
                 end
             end
         end

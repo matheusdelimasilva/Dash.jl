@@ -708,6 +708,78 @@ end
         end
     end
 
+    @testset "A browser that stops reading only holds up its own streams" begin
+        app = dash()
+        app.layout = html_div([html_button("Run", id = "btn"), html_div(id = "burst")])
+        finished = Threads.Atomic{Int}(0)
+        callback!(app, Output("burst", "children"), Input("btn", "n_clicks"); stream = true) do emit, n
+            foreach(i -> emit(string(i, ":", "x"^4000)), 1:n)
+            Threads.atomic_add!(finished, 1)
+        end
+
+        _with_live_server(app) do base_url, _, port
+            connection() = "/_dash-update-component?endId=" * HTTP.URIs.escapeuri(Dash._mint_end_id(app))
+            start_stream(target, request_id, n) = HTTP.post(
+                base_url * target,
+                ["Content-Type" => "application/json"],
+                JSON3.write((
+                    output = "burst.children",
+                    outputs = (id = "burst", property = "children"),
+                    inputs = [(id = "btn", property = "n_clicks", value = n)],
+                    changedPropIds = ["btn.n_clicks"],
+                    streamConnection = (requestId = request_id,),
+                ));
+                retry = false,
+            )
+            function read_stream(target, from = 0)
+                values, last_seq, done = String[], from, false
+                _stream_post_ndjson(base_url * target, (streamDownlink = (from = from,),); on_line = line -> begin
+                    env = JSON3.read(line)
+                    last_seq = Int(env.seq)
+                    done = get(env.frame, :done, false) === true
+                    done || push!(values, first(split(env.frame.response.burst.children, ':')))
+                    return !done
+                end)
+                return (values = values, last_seq = last_seq, done = done)
+            end
+
+            # A burst longer than the queue and the replay buffer reaches a reading browser whole.
+            reading = connection()
+            reader = @async read_stream(reading)
+            sleep(0.3)
+            start_stream(reading, "burst", 3000)
+            @test timedwait(() -> istaskdone(reader), 30) === :ok
+            @test fetch(reader).values == string.(1:3000)
+
+            # Open a downlink and never read from it.
+            stalled = connection()
+            socket = Sockets.connect("127.0.0.1", port)
+            body = JSON3.write((streamDownlink = (from = 0,),))
+            write(socket, "POST $(stalled) HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n",
+                  "Content-Length: $(sizeof(body))\r\n\r\n", body)
+            sleep(0.3)
+            start_stream(stalled, "stalled", 3000)
+            hub = Dash._get_stream_hub(app)
+            topic = hub.topics[Dash._unsign_token(app.signing_secret, "end", HTTP.URIs.unescapeuri(last(split(stalled, "endId="))))]
+            # Reading fields without the lock on purpose: the lock is what used to be stuck.
+            @test timedwait(() -> any(Dash._subscriber_full, copy(topic.subscribers)), 10) === :ok
+
+            # Meanwhile another browser streams normally.
+            other = connection()
+            other_reader = @async begin
+                start_stream(other, "other", 3)
+                read_stream(other)
+            end
+            @test timedwait(() -> istaskdone(other_reader), 4) === :ok
+            istaskdone(other_reader) && @test fetch(other_reader).values == ["1", "2", "3"]
+
+            # The stalled downlink is dropped, its callback finishes, and nothing stays locked.
+            @test timedwait(() -> finished[] == 3, Dash._STREAM_SLOW_CLIENT_GRACE + 10) === :ok
+            close(socket)
+            @test timedwait(() -> !islocked(hub.lock), 5) === :ok
+        end
+    end
+
     @testset "WebSocket callbacks over real run_server and HTTP.WebSockets client" begin
         app = dash(websocket_callbacks = false, websocket_batch_delay = 0.002)
         app.layout = html_div([

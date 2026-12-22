@@ -46,6 +46,7 @@ Modernization release bringing the bundled front end and server features up to p
 - Fixed `TaskContextStorage` memory leaks and stale context on exceptions by deleting empty task stacks and popping in a `finally` block.
 - Fixed mixed-type callback argument promotion in `make_args` by collecting inputs and states into `Vector{Any}`.
 - Fixed `TableFormat.money` (`Symbol.yes` -> `DSymbol.yes`).
+- A browser that stops reading its stream no longer blocks streaming callbacks for every other user.
 - Added missing static asset/resource MIME types including `.svg` (`image/svg+xml`), raster images, fonts, and `.wasm`.
 - Fixed dot escaping in NamedTuple component IDs to use valid JSON `\u002e`.
 
