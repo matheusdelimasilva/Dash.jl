@@ -7,7 +7,7 @@ uses this checkout of Dash.jl (`[sources] Dash = {path = "../.."}`).
 
 An 11-page app (plots, callbacks, every `dcc_*`, `dash_datatable`, `dbc_*` and `html_*`
 component) written against the old Dash.jl 1.5 API. It runs unchanged on this fork and
-ships with an HTTP test suite and short Chromium checks. See
+ships with an HTTP test suite, a Playwright browser suite and short Chromium checks. See
 [DashApp/KNOWN_ISSUES.md](DashApp/KNOWN_ISSUES.md) for the checks that are reported
 rather than failed unless strict mode is on.
 
@@ -26,11 +26,20 @@ Tests:
 DASHAPP_STRICT=true julia -t 2 --project=examples/DashApp -e 'using Pkg; Pkg.test()'
 ```
 
-Browser checks (install Chromium once, then run with the app listening):
+Browser tests (install Chromium once). The Playwright suite in `tests/` drives every route,
+callback and `dcc_*` demo, fails on unexpected console errors, and starts its own server
+(set `REUSE_SERVER=true PORT=8050` to use one that is already listening):
 
 ```sh
 (cd examples/DashApp/test/browser && npm ci && npx playwright install chromium)
 cd examples/DashApp/test/browser
+npm test
+npm run report                                     # HTML report of the last run
+```
+
+Quick checks against a running app:
+
+```sh
 DASHAPP_URL=http://127.0.0.1:8050 node smoke.mjs
 DASHAPP_URL=http://127.0.0.1:8050 node parity.mjs
 ```

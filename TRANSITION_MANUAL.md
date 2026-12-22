@@ -97,6 +97,12 @@ The Dash 4.5.2 renderer reads a signed `end_id` token from `_dash-config` and ap
 - If you have reverse-proxy rules, WAF filters, or custom HTTP tests matching `/_dash-update-component` strictly without a query string, allow query parameters on that route.
 - `dash(stream_multiplexed = true)` is **on by default** in this fork (Python defaults it to `false`), because Dash.jl's in-process `StreamHub` needs no external broker. In multi-process deployments behind a non-sticky load balancer, either enable sticky sessions and set a shared `DASH_SECRET_KEY`, or pass `dash(stream_multiplexed = false)`.
 
+### `dcc_rangeslider(pushable = n)` counts steps
+
+Dash 4's range slider keeps the handles `n` **steps** apart, not `n` value units, and refuses
+any move that ends closer than that. With `step = 5`, `pushable = 10` means a minimum gap of 50.
+Divide the old value by the step (`pushable = 2` here) to keep the old behaviour.
+
 ### `JSON3` dependency shapes
 - Direct serialization of a dependency (`JSON3.write(Output("a", "b"; allow_duplicate = true))`) keeps the legacy `{"id":"a","property":"b"}` shape so code inspecting serialized dependencies does not break.
 - `GET /_dash-dependencies` now returns the extended Dash 4.5.2 callback descriptor fields: `no_output`, `hidden`, `websocket`, `persistent`, `compress_payload`, `compress_threshold`, plus optional `stream`, `running`, `background`, and `outputs_meta`. Individual `inputs`/`state` entries add `allow_optional: true` and/or `partial: true` only when enabled.

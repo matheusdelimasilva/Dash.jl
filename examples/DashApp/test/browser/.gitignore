@@ -1,0 +1,5 @@
+# Installed by `npm ci` / `npx playwright install chromium`
+node_modules/
+# Playwright output: HTML report, traces, screenshots
+reports/
+test-results/
