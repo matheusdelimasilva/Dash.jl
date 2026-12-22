@@ -183,10 +183,34 @@ function _mcp_json_http_response(state::MCPAppState, status::Int, body_obj)::HTT
     return HTTP.Response(status, headers, body = JSON3.write(body_obj))
 end
 
+const _MCP_LOCAL_ORIGINS = String["$(scheme)://$(host):*"
+    for scheme in ("http", "https") for host in ("localhost", "127.0.0.1", "[::1]")]
+
+"""
+Whether a request may use the endpoint, judged by its `Origin` header. The MCP transport spec
+requires this check against DNS rebinding, where a web page reaches a local server under its own
+host name. `Origin` then matches `Host`, so comparing the two would not help: anything but
+localhost has to be listed in `allowed_origins`.
+"""
+function _mcp_origin_allowed(state::MCPAppState, request::HTTP.Request)::Bool
+    HTTP.hasheader(request, "Origin") || return true
+    origin = lowercase(HTTP.header(request, "Origin"))
+    allowed = lock(() -> copy(state.config.allowed_origins), state.lock)
+    return any(p -> _origin_matches_pattern(origin, lowercase(p)), Iterators.flatten((_MCP_LOCAL_ORIGINS, allowed)))
+end
+
 function _handle_mcp_http(request::HTTP.Request, app::DashApp, route_path::String)::HTTP.Response
     state = _get_mcp_state(app)
     if isnothing(state) || !state.enabled || state.path != route_path
         return HTTP.Response(404, ["Content-Type" => "application/json"], body = JSON3.write(Dict("error" => "Not found")))
+    end
+
+    if !_mcp_origin_allowed(state, request)
+        return HTTP.Response(
+            403,
+            ["Content-Type" => "application/json"],
+            body = JSON3.write(Dict("error" => "Origin not allowed")),
+        )
     end
 
     method = uppercase(String(request.method))
@@ -279,7 +303,8 @@ end
         include_pages = nothing,
         expose_callback_docstrings = nothing,
         cache_by = nothing,
-        cache_maxsize = _MCP_UNSET)
+        cache_maxsize = _MCP_UNSET,
+        allowed_origins = nothing)
 
 Enable the Model Context Protocol (MCP) Streamable HTTP endpoint on `app`.
 
@@ -298,6 +323,7 @@ function enable_mcp!(
     expose_callback_docstrings::Union{Nothing, Bool} = nothing,
     cache_by = nothing,
     cache_maxsize = _MCP_UNSET,
+    allowed_origins::Union{Nothing, AbstractVector{<:AbstractString}} = nothing,
 )
     normalized_path = _mcp_normalize_path(path)
     state = _get_or_create_mcp_state!(app)
@@ -314,7 +340,8 @@ function enable_mcp!(
        !isnothing(include_pages) ||
        !isnothing(expose_callback_docstrings) ||
        !isnothing(cache_by) ||
-       !(cache_maxsize isa _MCPUnset)
+       !(cache_maxsize isa _MCPUnset) ||
+       !isnothing(allowed_origins)
         configure_mcp!(
             app;
             include_layout = include_layout,
@@ -324,6 +351,7 @@ function enable_mcp!(
             expose_callback_docstrings = expose_callback_docstrings,
             cache_by = cache_by,
             cache_maxsize = cache_maxsize,
+            allowed_origins = allowed_origins,
         )
     end
 

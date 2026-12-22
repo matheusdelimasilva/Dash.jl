@@ -585,5 +585,36 @@ end
         @test length(mcp_state.callback_maps) == 2
     end
 
+    @testset "Origin check (DNS rebinding)" begin
+        Hooks.clear!()
+        app = dash()
+        app.layout = html_div(id = "out")
+        enable_mcp!(app)
+        handler = make_handler(app)
+        function status(origin; host = "127.0.0.1:8050", method = "POST")
+            headers = ["Content-Type" => "application/json", "Host" => host]
+            isnothing(origin) || push!(headers, "Origin" => origin)
+            body = JSON3.write((jsonrpc = "2.0", id = 1, method = "tools/list"))
+            return HttpHelpers.handle(handler, HTTP.Request(method, "/_mcp", headers, body)).status
+        end
+
+        @test status(nothing) == 200
+        for origin in ["http://localhost:6274", "http://127.0.0.1:8050", "https://localhost", "http://[::1]:3000", "HTTP://LOCALHOST:1"]
+            @test status(origin) == 200
+        end
+        for origin in ["http://evil.example", "http://localhost.evil.example", "http://127.0.0.1.evil.example:80", "null"]
+            @test status(origin) == 403
+        end
+        @test status("http://evil.example"; method = "GET") == 403
+        # After rebinding, Origin and Host agree; that must not be enough.
+        @test status("http://evil.example:8050"; host = "evil.example:8050") == 403
+
+        configure_mcp!(app; allowed_origins = ["https://Tools.example.com"])
+        @test status("https://tools.example.com") == 200
+        @test status("https://tools.example.com:444") == 403
+        enable_mcp!(app; allowed_origins = ["*"])
+        @test status("http://evil.example") == 200
+    end
+
     Hooks.clear!()
 end

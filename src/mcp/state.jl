@@ -51,10 +51,11 @@ mutable struct MCPConfig
     expose_callback_docstrings::Bool
     cache_by::Vector{Any}
     cache_maxsize::Union{Nothing, Int}
+    allowed_origins::Vector{String}
 end
 
 function MCPConfig()
-    return MCPConfig(true, true, true, true, false, Any[], 128)
+    return MCPConfig(true, true, true, true, false, Any[], 128, String[])
 end
 
 struct MCPCallbackSetting
@@ -229,10 +230,15 @@ end
         include_pages = nothing,
         expose_callback_docstrings = nothing,
         cache_by = nothing,
-        cache_maxsize = _MCP_UNSET)
+        cache_maxsize = _MCP_UNSET,
+        allowed_origins = nothing)
 
 Configure which content `app`'s MCP server exposes. Only explicitly passed keyword arguments
 are updated; omitted options keep their current values.
+
+`allowed_origins` lists the web origins, besides `localhost`, whose pages may call the endpoint,
+for example `["https://tools.example.com"]`. A `:*` suffix matches any port and `"*"` allows every
+origin. Clients that are not browsers send no `Origin` header and are not affected.
 """
 function configure_mcp!(
     app::DashApp;
@@ -243,6 +249,7 @@ function configure_mcp!(
     expose_callback_docstrings::Union{Nothing, Bool} = nothing,
     cache_by = nothing,
     cache_maxsize = _MCP_UNSET,
+    allowed_origins::Union{Nothing, AbstractVector{<:AbstractString}} = nothing,
 )
     has_context(_callback_context_storage) &&
         error("MCP server can't be configured within a callback")
@@ -269,6 +276,7 @@ function configure_mcp!(
         if !(cache_maxsize isa _MCPUnset)
             cfg.cache_maxsize = isnothing(cache_maxsize) ? nothing : Int(cache_maxsize)
         end
+        !isnothing(allowed_origins) && (cfg.allowed_origins = String[String(o) for o in allowed_origins])
         empty!(state.callback_maps)
     end
     return app

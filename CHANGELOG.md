@@ -52,6 +52,7 @@ Modernization release bringing the bundled front end and server features up to p
 - Added missing static asset/resource MIME types including `.svg` (`image/svg+xml`), raster images, fonts, and `.wasm`.
 - The assets route only serves files below the assets folder.
 - Fixed dot escaping in NamedTuple component IDs to use valid JSON `\u002e`.
+- The MCP endpoint checks the `Origin` header and accepts web pages only from `localhost` or `allowed_origins`.
 
 ## [0.1.0] - 2020-09-10
 ### Added
