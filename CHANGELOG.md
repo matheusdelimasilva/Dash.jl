@@ -43,7 +43,8 @@ Modernization release bringing the bundled front end and server features up to p
 - `dash(stream_multiplexed = true)` defaults to `true` (in-process `StreamHub`).
 
 ### Fixed
-- Fixed `TaskContextStorage` memory leaks and stale context on exceptions by deleting empty task stacks and popping in a `finally` block.
+- `callback_context()`, `set_props` and `websocket_context()` work in tasks a callback starts with `Threads.@spawn` or `@async`. They used to fail there, because the context was looked up by task ID.
+- Fixed `TaskContextStorage` memory leaks and stale context on exceptions.
 - Background jobs no longer stay in memory after being cancelled or abandoned, and the result cache is bounded (`TaskBackgroundCallbackManager(cache_maxsize = 128, job_ttl = 3600)`).
 - Fixed mixed-type callback argument promotion in `make_args` by collecting inputs and states into `Vector{Any}`.
 - `NaN` and `Inf` in layouts and callback results are sent as `null` instead of failing the request, and a WebSocket callback whose result cannot be serialized now reports an error instead of never answering.
