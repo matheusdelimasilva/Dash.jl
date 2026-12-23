@@ -671,20 +671,6 @@ function _route_page(app::DashApp, pathname_, search_, extra_inputs::AbstractDic
     )
 end
 
-function _has_component_id(comp::Component, target_id::AbstractString)
-    if hasproperty(comp, :id) && !isnothing(comp.id) && string(comp.id) == target_id
-        return true
-    end
-    if hasproperty(comp, :children) && !isnothing(comp.children)
-        return _has_component_id(comp.children, target_id)
-    end
-    return false
-end
-function _has_component_id(children::Union{AbstractVector, Tuple}, target_id::AbstractString)
-    return any(c -> _has_component_id(c, target_id), children)
-end
-_has_component_id(other, target_id::AbstractString) = false
-
 function _validate_pages_registry(app::DashApp)
     static_paths = Dict{String, Vector{String}}()
     templates = Dict{String, Vector{String}}()
@@ -749,7 +735,7 @@ function _build_pages_validation_layout(app::DashApp, resolved_app_layout)
     return html_div(items)
 end
 
-function setup_pages!(app::DashApp)
+function setup_pages!(app::DashApp, registry::ResourcesRegistry = main_registry())
     app.use_pages || return nothing
 
     _validate_pages_registry(app)
@@ -759,7 +745,8 @@ function setup_pages!(app::DashApp)
     end
 
     resolved_app_layout = app.layout isa Function ? app.layout() : app.layout
-    if !_has_component_id(resolved_app_layout, _PAGES_ID_CONTENT)
+    has_container = walk_layout(comp -> _component_id(comp) == _PAGES_ID_CONTENT, resolved_app_layout; registry = registry)
+    if !has_container
         error("`page_container()` not found in the layout.")
     end
 

@@ -164,7 +164,7 @@ app_entry_html() = """
 
 _dash_version_url() = get(ENV, "DASH_VERSION_URL", "")
 
-function config_html(app::DashApp)
+function config_html(app::DashApp, children_props = _metadata.children_props)
     serve_locally = get_setting(app, :serve_locally)
     ui = get_devsetting(app, :ui)
     config = Dict{Symbol, Any}(
@@ -178,7 +178,7 @@ function config_html(app::DashApp)
         :show_undo_redo => get_setting(app, :show_undo_redo),
         :suppress_callback_exceptions => get_setting(app, :suppress_callback_exceptions),
         :update_title => get_setting(app, :update_title),
-        :children_props => _metadata.children_props,
+        :children_props => children_props,
         :serve_locally => serve_locally,
         :dash_version => string(_metadata.dash["version"]),
         :python_version => "Julia $(VERSION)",
@@ -270,7 +270,7 @@ function index_page(
         favicon = favicon_html(app, resources),
         css = css_html(app, resources),
         app_entry = app_entry_html(),
-        config = config_html(app),
+        config = config_html(app, resources.children_props),
         scripts = scripts_html(app, resources),
         renderer = renderer_html()
     )

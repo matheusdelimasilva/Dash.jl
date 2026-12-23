@@ -6,7 +6,6 @@ using Sockets
 const ROOT_PATH = realpath(joinpath(@__DIR__, ".."))
 #const RESOURCE_PATH = realpath(joinpath(ROOT_PATH, "resources"))
 include("exceptions.jl")
-include("Components.jl")
 include("HttpHelpers/HttpHelpers.jl")
 
 using .HttpHelpers
@@ -15,7 +14,7 @@ export dash, Component, callback!,
 enable_dev_tools!, ClientsideFunction,
 run_server, PreventUpdate, no_update, @var_str,
 Input, Output, State, make_handler, callback_context, set_props,
-ALL, MATCH, ALLSMALLER, DashBase,
+ALL, MATCH, ALLSMALLER, DashBase, find_component,
 AbstractBackgroundCallbackManager, TaskBackgroundCallbackManager, BackgroundCallbackError,
 set_background_manager!, get_background_manager, clear_cache!,
 jupyter_display, enable_mcp!, configure_mcp!, mcp_tool!, mcp_prompt!,
@@ -26,7 +25,9 @@ include("Contexts/Contexts.jl")
 include("env.jl")
 include("utils.jl")
 include("app.jl")
+include("resources/children_props.jl")
 include("resources/application.jl")
+include("layout.jl")
 include("handlers.jl")
 include("mcp/mcp.jl")
 include("server.jl")
