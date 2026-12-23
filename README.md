@@ -32,6 +32,20 @@ Pkg.add(url = "https://github.com/matheusdelimasilva/Dash.jl")
   Pkg.add("DashBootstrapComponents")
   ```
 
+## See it running
+
+The **[showcase app](examples/showcase/)** is the quickest way to find out what is new. Every page is a working demo, and "How to build this" under each one shows the code behind it.
+
+[![Showcase overview page](examples/showcase/screenshot.jpg)](examples/showcase/)
+
+```sh
+git clone https://github.com/matheusdelimasilva/Dash.jl && cd Dash.jl
+julia --project=examples/showcase -e 'using Pkg; Pkg.instantiate()'
+julia -t auto --project=examples/showcase examples/showcase/run.jl    # http://127.0.0.1:8060
+```
+
+Needs Julia 1.11 or later.
+
 ## Highlights in `1.6.0-DEV`
 
 - **Up-to-date front end:** Dash 4.5.2, React 18.3.1, Plotly.js 4.3.1 (with automatic copy-on-write translation of legacy `*mapbox` traces, `layout.mapbox`, and string titles), plus new `dcc_*` component props (`dcc_dropdown` component labels/`debounce`/`search_order`, `dcc_loading` delays/`target_components`/`custom_spinner`, `dcc_upload` folder uploads, `dcc_button`, slider tooltip templates).
@@ -165,6 +179,7 @@ run_server(app)
 ## Examples
 
 See [`examples/README.md`](examples/README.md) for instructions to run:
+- **[`examples/showcase/`](examples/showcase/)** — the new features as working demos, for people coming from Dash.jl 1.5. Start here.
 - **[`examples/DashApp/`](examples/DashApp/)** — 11-page legacy Dash.jl 1.5 compatibility app (manual router and opt-in Pages mode) with HTTP and Playwright tests.
 - **[`examples/parity/parity.jl`](examples/parity/parity.jl)** — compact feature demo exercising Pages, `Patch`, `set_props`, `allow_duplicate`, `running`, `on_error`, clientside `Patch`/`set_props`, and new Dash 4 component props.
 
