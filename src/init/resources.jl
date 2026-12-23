@@ -2,17 +2,18 @@ using YAML
 
 const LOCAL_RESOURCES_PATH = joinpath(ROOT_PATH, "resources")
 
-has_local_resources() = isfile(joinpath(LOCAL_RESOURCES_PATH, "dash.yaml"))
-
-function resources_root()
-    has_local_resources() && return LOCAL_RESOURCES_PATH
-    return artifact"dash_resources"
+"""
+Folder with the bundled Dash front end. There is no other source to fall back to: an older
+front end would start and then fail in confusing ways.
+"""
+function resources_root(root = LOCAL_RESOURCES_PATH)
+    isfile(joinpath(root, "dash.yaml")) && return root
+    error("The Dash.jl front-end files are missing: $(joinpath(root, "dash.yaml")) does not exist. " *
+          "Reinstall Dash.jl, or restore the `resources` folder if you work from a checkout.")
 end
 
 function register_precompile_dependencies()
     isdir(ROOT_PATH) && include_dependency(ROOT_PATH)
-    artifacts_toml = joinpath(ROOT_PATH, "Artifacts.toml")
-    isfile(artifacts_toml) && include_dependency(artifacts_toml)
     isdir(LOCAL_RESOURCES_PATH) && include_dependency(LOCAL_RESOURCES_PATH)
     return nothing
 end

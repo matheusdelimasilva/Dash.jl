@@ -525,3 +525,12 @@ end
         r.path == "sub/sub2.js"
     end
 end
+
+@testset "missing front-end files" begin
+    @test Dash.resources_root() == Dash.LOCAL_RESOURCES_PATH
+    mktempdir() do dir
+        @test_throws "front-end files are missing" Dash.resources_root(dir)
+        write(joinpath(dir, "dash.yaml"), "")
+        @test Dash.resources_root(dir) == dir
+    end
+end

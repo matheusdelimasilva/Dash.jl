@@ -100,8 +100,14 @@ function _read_callback_body(request::HTTP.Request)
     parsed = if _is_gzip_encoded(request)
         decompress_payload(request.body)
     else
-        JSON3.read(String(request.body))
+        try
+            JSON3.read(String(request.body))
+        catch
+            throw(InvalidCallbackRequestError("The request body is not valid JSON."))
+        end
     end
+    parsed isa JSON3.Object ||
+        throw(InvalidCallbackRequestError("The request body must be a JSON object."))
     request.context[:_dash_decoded_body] = parsed
     return parsed
 end

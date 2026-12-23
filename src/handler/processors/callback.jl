@@ -250,6 +250,9 @@ function _poll_background_callback(
     return cb_response
 end
 
+_bad_callback_request(message) = HTTP.Response(
+    400, ["Content-Type" => "application/json"], Vector{UInt8}(JSON3.write((error = message,))))
+
 function process_callback(request::HTTP.Request, state::HandlerState)
     app = state.app
     response = HTTP.Response(200, ["Content-Type" => "application/json"])
@@ -266,13 +269,7 @@ function process_callback(request::HTTP.Request, state::HandlerState)
     params = try
         _read_callback_body(request)
     catch err
-        if err isa PayloadDecompressionError
-            return HTTP.Response(
-                400,
-                ["Content-Type" => "application/json"],
-                Vector{UInt8}(JSON3.write((error = err.msg,))),
-            )
-        end
+        err isa Union{PayloadDecompressionError, InvalidCallbackRequestError} && return _bad_callback_request(err.msg)
         rethrow(err)
     end
 
@@ -308,6 +305,7 @@ function process_callback(request::HTTP.Request, state::HandlerState)
 
     inputs = get(params, :inputs, [])
     cb_state = get(params, :state, [])
+    isnothing(get(params, :output, nothing)) && return _bad_callback_request("The request has no callback output.")
     output = Symbol(params[:output])
 
     try
