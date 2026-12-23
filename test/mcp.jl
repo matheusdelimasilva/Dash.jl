@@ -351,6 +351,79 @@ end
         @test haskey(bad_uri, :error)
     end
 
+    @testset "Callbacks on Pages are listed as tools" begin
+        # The live layout of a Pages app is only the shell, so page components are found through
+        # `validation_layout`, or the registered pages when `suppress_callback_exceptions` skips it.
+        for suppress in (false, true)
+            Hooks.clear!()
+            Hooks.layout() do layout
+                html_div([layout, dcc_input(id = "hook-input", value = "h")])
+            end
+            app = dash(use_pages = true, suppress_callback_exceptions = suppress)
+            app.layout = () -> html_div([dcc_input(id = "shell-input", value = "s"), page_container()])
+            register_page!(app, "/"; title = "Form", layout = html_div([
+                html_label("Your name", htmlFor = "name"),
+                dcc_input(id = "name", value = "Ada"),
+                html_div(id = "greeting"),
+            ]))
+            register_page!(app, "/items"; title = "Items", layout = () -> html_div([
+                html_div(id = (type = "row", index = 1)),
+                html_div(id = (type = "row", index = 2)),
+                html_div(id = "rows-out"),
+            ]))
+            greet(name) = "Hello $(name)"
+            callback!(greet, app, Output("greeting", "children"), Input("name", "value"))
+            shout(text) = uppercase(text)
+            callback!(shout, app, Output("shell-out", "children"), Input("shell-input", "value"))
+            from_hook(text) = text
+            callback!(from_hook, app, Output("hook-out", "children"), Input("hook-input", "value"))
+            fill_rows(name) = [name, name]
+            callback!(fill_rows, app, Output((type = "row", index = ALL), "children"), Input("name", "value"))
+            missing_input(x) = x
+            callback!(missing_input, app, Output("rows-out", "children"), Input("not-on-any-page", "value"))
+
+            enable_mcp!(app)
+            handler = make_handler(app)
+            tools = Dict(t[:name] => t for t in _mcp_rpc(handler, "tools/list")[:result][:tools])
+            @test issubset(["greet", "shout", "from_hook", "fill_rows"], keys(tools))
+            @test !haskey(tools, "missing_input")
+            schema = tools["greet"][:inputSchema]
+            @test schema[:properties][:name][:type] == "string"
+            @test occursin("Your name", schema[:properties][:name][:description])
+
+            comp = _mcp_rpc(handler, "tools/call", Dict("name" => "get_dash_component", "arguments" => Dict("component_id" => "name")))
+            @test comp[:result][:isError] == false
+            @test comp[:result][:structuredContent][:properties][:value][:initial_value] == "Ada"
+
+            # One output per component, although several layouts are searched
+            rows = _mcp_rpc(handler, "tools/call", Dict("name" => "fill_rows", "arguments" => Dict("name" => "x")))
+            @test rows[:result][:isError] == false
+            @test length(rows[:result][:structuredContent][:response]) == 2
+        end
+        Hooks.clear!()
+    end
+
+    @testset "validation_layout adds to the live layout without duplicating it" begin
+        Hooks.clear!()
+        app = dash()
+        calls = Ref(0)
+        rows() = [html_div(id = (type = "row", index = i)) for i in 1:2]
+        app.layout = () -> html_div([dcc_input(id = "live", value = "live $(calls[] += 1)"); rows()])
+        app.validation_layout = html_div([dcc_input(id = "live", value = "stale"); dcc_input(id = "later", value = "l"); rows()])
+        use_later(x) = x
+        callback!(use_later, app, Output("later-out", "children"), Input("later", "value"))
+        fill(x) = [x, x]
+        callback!(fill, app, Output((type = "row", index = ALL), "children"), Input("live", "value"))
+        enable_mcp!(app)
+        handler = make_handler(app)
+        @test "use_later" in [t[:name] for t in _mcp_rpc(handler, "tools/list")[:result][:tools]]
+        comp = _mcp_rpc(handler, "tools/call", Dict("name" => "get_dash_component", "arguments" => Dict("component_id" => "live")))
+        @test startswith(comp[:result][:structuredContent][:properties][:value][:initial_value], "live ")
+        res = _mcp_rpc(handler, "tools/call", Dict("name" => "fill", "arguments" => Dict("x" => "x")))
+        @test res[:result][:isError] == false
+        @test length(res[:result][:structuredContent][:response]) == 2
+    end
+
     @testset "configure_mcp!, mcp_tool! opt-in/opt-out, plain function tools, custom path & prompts" begin
         Hooks.clear!()
         app = dash(url_base_pathname = "/sub/")

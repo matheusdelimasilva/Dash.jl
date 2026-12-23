@@ -292,7 +292,7 @@ mutable struct MCPCallbackMap
 end
 
 function _mcp_build_callback_map(app::DashApp, state::MCPAppState)::MCPCallbackMap
-    layout = _mcp_resolved_layout(app)
+    layout = _mcp_search_layout(app)
     include_by_default = state.config.include_callbacks
 
     # Collect eligible server-side callbacks in deterministic order

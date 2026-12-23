@@ -57,6 +57,7 @@ Modernization release bringing the bundled front end and server features up to p
 - Dash.jl stops with a clear error when its bundled front-end files are missing. It used to load the Dash 2.10.2 front end instead, which every install downloaded; `Artifacts.toml` is gone.
 - Fixed dot escaping in NamedTuple component IDs to use valid JSON `\u002e`.
 - The MCP endpoint checks the `Origin` header and accepts web pages only from `localhost` or `allowed_origins`.
+- MCP lists callbacks whose inputs are on a page of a Pages app, or only in `validation_layout`. They used to be hidden, because only the app's outer layout was searched.
 - Inline JavaScript callbacks run when their first output has a pattern-matching ID, or an ID with quotes or backslashes. The browser used to fail with `Cannot read properties of undefined`.
 
 ## [0.1.0] - 2020-09-10
