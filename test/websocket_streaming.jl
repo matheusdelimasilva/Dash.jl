@@ -59,6 +59,12 @@ function _ws_handshake_status(base_url, headers::Pair...)
     return r.status
 end
 
+# Open a WebSocket on a fresh TCP connection. Without `forcenew`, HTTP.jl can reuse an idle
+# pooled socket from `_with_live_server`'s readiness probe while its `monitor_idle_connection`
+# task is still attached; on close, that task can close the socket concurrently with
+# `closewrite` -> `flush` -> `Sockets.nagle` and fail with `IOError: stream is closed or unusable`.
+_open_ws(f, url; kw...) = HTTP.WebSockets.open(f, url; forcenew = true, kw...)
+
 function _extract_dash_config(html::AbstractString)
     m = match(r"<script id=\"_dash-config\" type=\"application/json\">(.*?)</script>"s, html)
     @assert !isnothing(m) "Missing _dash-config script tag"
@@ -938,7 +944,7 @@ JSON3.StructTypes.StructType(::Type{_Unserializable}) = error("cannot be seriali
             @test _ws_handshake_status(base_url, "Origin" => "http://evil.example.com") == 403
 
             # 2. Same-origin persistent WebSocket session exercising the full renderer protocol
-            HTTP.WebSockets.open(ws_url; headers = ["Origin" => same_origin]) do ws
+            _open_ws(ws_url; headers = ["Origin" => same_origin]) do ws
                 # a) Heartbeat -> heartbeat_ack
                 HTTP.WebSockets.send(ws, JSON3.write((type = "heartbeat",)))
                 msgs = Any[]
@@ -1122,7 +1128,7 @@ JSON3.StructTypes.StructType(::Type{_Unserializable}) = error("cannot be seriali
         _with_live_server(app) do _, ws_base_url, _
             ws_url = "$(ws_base_url)/_dash-ws-callback"
             # Allowed explicit cross-origin succeeds
-            HTTP.WebSockets.open(ws_url; headers = ["Origin" => "http://allowed.example.com"]) do ws
+            _open_ws(ws_url; headers = ["Origin" => "http://allowed.example.com"]) do ws
                 HTTP.WebSockets.send(ws, JSON3.write((
                     type = "callback_request",
                     rendererId = "r-g",
@@ -1142,7 +1148,7 @@ JSON3.StructTypes.StructType(::Type{_Unserializable}) = error("cannot be seriali
             end
 
             # Wildcard port origin succeeds
-            HTTP.WebSockets.open(ws_url; headers = ["Origin" => "http://localhost:9999"]) do ws
+            _open_ws(ws_url; headers = ["Origin" => "http://localhost:9999"]) do ws
                 HTTP.WebSockets.send(ws, JSON3.write((type = "heartbeat",)))
                 msgs = Any[]
                 _receive_ws_messages!(ws, msgs)
@@ -1159,7 +1165,7 @@ JSON3.StructTypes.StructType(::Type{_Unserializable}) = error("cannot be seriali
         end
 
         _with_live_server(app) do _, ws_base_url, port
-            HTTP.WebSockets.open("$(ws_base_url)/_dash-ws-callback"; headers = ["Origin" => "http://127.0.0.1:$(port)"]) do ws
+            _open_ws("$(ws_base_url)/_dash-ws-callback"; headers = ["Origin" => "http://127.0.0.1:$(port)"]) do ws
                 function ask(value)
                     HTTP.WebSockets.send(ws, JSON3.write((
                         type = "callback_request", rendererId = "r", requestId = value,
