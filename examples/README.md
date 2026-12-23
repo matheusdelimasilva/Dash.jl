@@ -3,6 +3,17 @@
 Run every command from the repository root. Each example has its own environment and
 uses this checkout of Dash.jl (`[sources] Dash = {path = "../.."}`).
 
+## showcase: what is new since 1.5
+
+Ten pages of working demos for engineers who know Dash.jl 1.5: streaming, background jobs,
+`Patch`, shared outputs, Pages, AG Grid, custom components, HTTP and MCP access, and upgrading.
+Instructions are closed by default. See [showcase/README.md](showcase/README.md).
+
+```sh
+julia --project=examples/showcase -e 'using Pkg; Pkg.instantiate()'
+julia -t auto --project=examples/showcase examples/showcase/run.jl    # http://127.0.0.1:8060
+```
+
 ## DashApp: a backwards-compatibility test bench
 
 An 11-page app (plots, callbacks, every `dcc_*`, `dash_datatable`, `dbc_*` and `html_*`

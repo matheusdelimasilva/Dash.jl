@@ -1,0 +1,25 @@
+name = "DashShowcase"
+uuid = "5d0c5a0e-6f0b-4b0e-9d63-2f6f3d1b7a51"
+version = "0.1.0"
+
+[deps]
+Base64 = "2a0f44e3-6c83-55bd-87e4-b1978d98bd5f"
+Dash = "1b08a953-4be3-4667-9a23-3db579824955"
+DashAgGrid = "f28332ed-a677-4d79-9e3d-acdcd7358d80"
+DashBase = "03207cf0-e2b3-4b91-9ca8-690cf0fb507e"
+Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
+Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+
+[sources]
+# This checkout of Dash.jl.
+Dash = {path = "../.."}
+DashAgGrid = {url = "https://github.com/matheusdelimasilva/DashAgGrid.jl", rev = "main"}
+
+[compat]
+Dash = "1.5"
+DashAgGrid = "31"
+DashBase = "1"
+julia = "1.11"
