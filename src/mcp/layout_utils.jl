@@ -9,6 +9,19 @@ function _mcp_resolved_layout(app::DashApp)
     return resolved isa Function ? resolved() : resolved
 end
 
+# Layouts to search for a callback's components. The live layout comes first, so its current values
+# win. `validation_layout` adds components that are only rendered later, such as page content.
+# Pages does not build it under `suppress_callback_exceptions`, so collect the pages here.
+function _mcp_search_layout(app::DashApp)
+    live = _mcp_resolved_layout(app)
+    extra = app.validation_layout
+    if isnothing(extra) && app.use_pages
+        extra = _build_pages_validation_layout(app, nothing)
+    end
+    extra isa Function && (extra = extra())
+    return isnothing(extra) ? live : Any[live, extra]
+end
+
 function _mcp_comp_id_str(id)::Union{Nothing, String}
     isnothing(id) && return nothing
     if id isa AbstractString
@@ -108,6 +121,7 @@ end
 function _mcp_find_matching_components(layout, pattern::Dict{String, Any})::Vector{Component}
     matches = Component[]
     isnothing(layout) && return matches
+    seen = Set{String}() # a component can be in both the live and the validation layout
     for (comp, _) in _mcp_traverse_layout(layout)
         props = DashBase.get_props(comp)
         raw_id = get(props, :id, nothing)
@@ -120,6 +134,9 @@ function _mcp_find_matching_components(layout, pattern::Dict{String, Any})::Vect
         end
         isnothing(comp_id_dict) && continue
         if _mcp_id_matches_pattern(comp_id_dict, pattern)
+            key = _mcp_comp_id_str(raw_id)
+            key in seen && continue
+            push!(seen, key)
             push!(matches, comp)
         end
     end
