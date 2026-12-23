@@ -656,3 +656,23 @@ end
     @test occursin("clientside[\"_dashprivate_my-div\"]", body)
     @test occursin("ns[\"children\"]", body)
 end
+
+@testset "clientside callbacks function with pattern-matching and quoted output ids" begin
+    ids = [(type = "how", index = ALL), "say \"hi\"", "back\\slash"]
+    for id in ids
+        app = dash()
+        app.layout = html_div()
+        callback!("function(v) { return v; }", app, Output(id, "open"), Input("my-id", "value"))
+
+        handler = make_handler(app)
+        resp = Dash.HttpHelpers.handle(handler, HTTP.Request("GET", "/_dash-dependencies"))
+        ref = JSON3.read(String(resp.body))[1].clientside_function
+
+        # The browser looks the function up by these names, so the script must register the same ones
+        script = only(app.inline_scripts)
+        ns_literal = match(r"var ns = clientside\[(\"(?:[^\"\\]|\\.)*\")\] =", script)[1]
+        fn_literal = match(r"ns\[(\"(?:[^\"\\]|\\.)*\")\] = function", script)[1]
+        @test JSON3.read(ns_literal, String) == ref.namespace
+        @test JSON3.read(fn_literal, String) == ref.function_name
+    end
+end

@@ -152,3 +152,15 @@ def test_jlclsd008_clientside_inline_source(dashjl):
     dashjl.find_element("#input").send_keys("hello world")
     dashjl.wait_for_text_to_equal("#output-serverside", 'Server says "hello world"', timeout=10)
     dashjl.wait_for_text_to_equal("#output-clientside", 'Client says "hello world"')
+
+def test_jlclsd009_clientside_inline_pattern_output(dashjl):
+    fp = jl_test_file_path("jlclsd009_clientside_inline_pattern_output.jl")
+    dashjl.start_server(fp)
+
+    first = r'#\{\"index\"\:1\,\"type\"\:\"out\"\}'
+    second = r'#\{\"index\"\:2\,\"type\"\:\"out\"\}'
+    dashjl.wait_for_text_to_equal(first, 'Client 1 says "undefined"', timeout=10)
+
+    dashjl.find_element("#input").send_keys("hello world")
+    dashjl.wait_for_text_to_equal(first, 'Client 1 says "hello world"', timeout=10)
+    dashjl.wait_for_text_to_equal(second, 'Client 2 says "hello world"')

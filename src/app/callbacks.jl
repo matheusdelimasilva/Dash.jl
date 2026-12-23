@@ -412,15 +412,19 @@ function make_callback_func!(app::DashApp, func::String, deps::CallbackDeps)
         function_name = bytes2hex(SHA.sha256(func))
     else
         first_output = first(deps.output)
-        namespace = replace("_dashprivate_$(first_output.id)", "\""=>"\\\"")
-        raw_prop = first_output.allow_duplicate ? "$(first_output.property)@$(_hash_inputs(deps.input))" : "$(first_output.property)"
-        function_name = replace(raw_prop, "\""=>"\\\"")
+        namespace = "_dashprivate_$(first_output.id)"
+        function_name = first_output.allow_duplicate ? "$(first_output.property)@$(_hash_inputs(deps.input))" : "$(first_output.property)"
     end
+
+    # Escape the names only inside the script. The `ClientsideFunction` holds them as they are,
+    # and is escaped when the dependencies are sent as JSON.
+    namespace_js = JSON3.write(namespace)
+    function_name_js = JSON3.write(function_name)
 
     function_string = """
             var clientside = window.dash_clientside = window.dash_clientside || {};
-            var ns = clientside["$namespace"] = clientside["$namespace"] || {};
-            ns["$function_name"] = $func;
+            var ns = clientside[$namespace_js] = clientside[$namespace_js] || {};
+            ns[$function_name_js] = $func;
     """
     push!(app.inline_scripts, function_string)
     return ClientsideFunction(namespace, function_name)
