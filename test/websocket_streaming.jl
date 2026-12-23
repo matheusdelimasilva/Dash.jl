@@ -42,6 +42,23 @@ function _with_live_server(f, app; path_prefix::String = "")
     end
 end
 
+# Status of a WebSocket handshake the server refuses with `Connection: close`. `HTTP.get`
+# skips the body of such a response when it arrives before its own writer task has finished,
+# and then throws an EOFError. `HTTP.open` writes and reads in order.
+function _ws_handshake_status(base_url, headers::Pair...)
+    r = HTTP.open("GET", "$(base_url)/_dash-ws-callback", [
+        "Upgrade" => "websocket",
+        "Connection" => "Upgrade",
+        "Sec-WebSocket-Key" => "dGhlIHNhbXBsZSBub25jZQ==",
+        "Sec-WebSocket-Version" => "13",
+        headers...,
+    ]; retry = false, status_exception = false) do io
+        HTTP.startread(io)
+        read(io)
+    end
+    return r.status
+end
+
 function _extract_dash_config(html::AbstractString)
     m = match(r"<script id=\"_dash-config\" type=\"application/json\">(.*?)</script>"s, html)
     @assert !isnothing(m) "Missing _dash-config script tag"
@@ -833,32 +850,9 @@ JSON3.StructTypes.StructType(::Type{_Unserializable}) = error("cannot be seriali
             same_origin = "http://127.0.0.1:$(port)"
 
             # 1. Origin validation rejects missing and cross-origin handshakes (403)
-            r_no_origin = HTTP.get(
-                "$(base_url)/_dash-ws-callback",
-                [
-                    "Upgrade" => "websocket",
-                    "Connection" => "Upgrade",
-                    "Sec-WebSocket-Key" => "dGhlIHNhbXBsZSBub25jZQ==",
-                    "Sec-WebSocket-Version" => "13",
-                ];
-                retry = false,
-                status_exception = false,
-            )
-            @test r_no_origin.status == 403
+            @test _ws_handshake_status(base_url) == 403
 
-            r_bad_origin = HTTP.get(
-                "$(base_url)/_dash-ws-callback",
-                [
-                    "Upgrade" => "websocket",
-                    "Connection" => "Upgrade",
-                    "Sec-WebSocket-Key" => "dGhlIHNhbXBsZSBub25jZQ==",
-                    "Sec-WebSocket-Version" => "13",
-                    "Origin" => "http://evil.example.com",
-                ];
-                retry = false,
-                status_exception = false,
-            )
-            @test r_bad_origin.status == 403
+            @test _ws_handshake_status(base_url, "Origin" => "http://evil.example.com") == 403
 
             # 2. Same-origin persistent WebSocket session exercising the full renderer protocol
             HTTP.WebSockets.open(ws_url; headers = ["Origin" => same_origin]) do ws

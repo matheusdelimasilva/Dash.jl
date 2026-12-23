@@ -42,7 +42,12 @@ export default defineConfig({
     navigationTimeout: 60_000,
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 900 } } },
+    { name: 'warmup', testMatch: /warmup\.setup\.ts/ },
+    {
+      name: 'desktop',
+      dependencies: ['warmup'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 900 } },
+    },
   ],
   webServer: [
     {
