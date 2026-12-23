@@ -12,6 +12,7 @@ const _DOWNLINK_ID_RE = r"^[A-Za-z0-9_-]{1,64}$"
 
 const _STREAM_DOWNLINK_GRACE = 10.0
 const _STREAM_TOPIC_TTL = 300.0
+const _STREAM_CLEANUP_INTERVAL = 1.0
 const _STREAM_MAX_BUFFER = 2048
 # How long a stream waits for its own browser to read before that downlink is dropped.
 const _STREAM_SLOW_CLIENT_GRACE = 5.0
@@ -126,6 +127,7 @@ mutable struct StreamHub
     cancelled::Dict{Tuple{String, String}, Float64}
     active_pumps::Dict{Tuple{String, String}, Tuple{Threads.Atomic{Bool}, Task}}
     shutdown::Threads.Atomic{Bool}
+    last_cleanup::Float64
     function StreamHub()
         return new(
             ReentrantLock(),
@@ -134,6 +136,7 @@ mutable struct StreamHub
             Dict{Tuple{String, String}, Float64}(),
             Dict{Tuple{String, String}, Tuple{Threads.Atomic{Bool}, Task}}(),
             Threads.Atomic{Bool}(false),
+            0.0,
         )
     end
 end
@@ -149,16 +152,18 @@ end
 
 _page_id_from_conn(connection_id::AbstractString) = String(first(split(connection_id, ':'; limit = 2)))
 
-function _cleanup_stale_topics!(hub::StreamHub, now::Float64)
-    stale = String[]
-    for (cid, topic) in hub.topics
-        if isempty(topic.subscribers) && (now - topic.last_activity) > _STREAM_TOPIC_TTL
-            push!(stale, cid)
-        end
-    end
-    for cid in stale
-        delete!(hub.topics, cid)
-    end
+"""
+Forget pages that left and cancellations that no longer matter. Callers must hold `hub.lock`.
+
+Dropping them changes no decision: a closed downlink counts as gone after
+`_STREAM_DOWNLINK_GRACE`, and a cancellation is copied to the pump's own flag.
+"""
+function _cleanup_stale!(hub::StreamHub, now::Float64)
+    (now - hub.last_cleanup) < _STREAM_CLEANUP_INTERVAL && return nothing
+    hub.last_cleanup = now
+    filter!(((_, topic),) -> !isempty(topic.subscribers) || (now - topic.last_activity) <= _STREAM_TOPIC_TTL, hub.topics)
+    filter!(((_, rec),) -> rec.open || (now - rec.at) <= _STREAM_TOPIC_TTL, hub.downlinks)
+    filter!(((_, at),) -> (now - at) <= _STREAM_TOPIC_TTL, hub.cancelled)
     return nothing
 end
 
@@ -221,7 +226,7 @@ function _hub_publish!(hub::StreamHub, connection_id::String, request_id::String
             delete!(topic.subscribers, sub)
             close(sub)
         end
-        _cleanup_stale_topics!(hub, now)
+        _cleanup_stale!(hub, now)
         return seq
     end
 end
@@ -254,6 +259,7 @@ function _hub_subscribe!(hub::StreamHub, connection_id::String, from_seq::Int)
             end
             push!(topic.subscribers, sub)
         end
+        _cleanup_stale!(hub, now)
     end
 
     return (sub = sub, token = token, replay = replay, gap = gap)
@@ -280,11 +286,13 @@ end
 function _hub_cancel_stream!(hub::StreamHub, connection_id::String, request_id::String)
     key = (connection_id, request_id)
     lock(hub.lock) do
-        hub.cancelled[key] = time()
+        now = time()
+        hub.cancelled[key] = now
         entry = get(hub.active_pumps, key, nothing)
         if !isnothing(entry)
             entry[1][] = true
         end
+        _cleanup_stale!(hub, now)
     end
     return nothing
 end
@@ -624,7 +632,7 @@ function _handle_stream_uplink!(
     started = time()
     context = CallbackContext(HTTP.Response(200), outputs_list, inputs, cb_state, changedProps; request = request)
 
-    pump_task = Threads.@spawn begin
+    function pump()
         completed = false
         try
             _run_stream_callback(app, cb, output, outputs_list, inputs, cb_state, context, frame -> begin
@@ -661,8 +669,10 @@ function _handle_stream_uplink!(
         end
     end
 
+    # Register before the pump can finish: its cleanup needs this lock.
     lock(hub.lock) do
-        hub.active_pumps[key] = (cancel_flag, pump_task)
+        haskey(hub.cancelled, key) && (cancel_flag[] = true)
+        hub.active_pumps[key] = (cancel_flag, Threads.@spawn pump())
     end
 
     return HTTP.Response(200, ["Content-Type" => "application/json"], Vector{UInt8}(_STREAM_ACK_JSON))
@@ -693,14 +703,15 @@ function _serve_stream_downlink!(stream::HTTP.Stream, request::HTTP.Request, app
         return nothing
     end
 
-    hub = _get_stream_hub(app)
-    sub_info = _hub_subscribe!(hub, connection_id, from_seq)
-
     HTTP.setstatus(stream, 200)
     for (k, v) in STREAM_HEADERS
         HTTP.setheader(stream, k => v)
     end
+    # Throws if the browser already left, so subscribe afterwards: nothing would unsubscribe.
     HTTP.startwrite(stream)
+
+    hub = _get_stream_hub(app)
+    sub_info = _hub_subscribe!(hub, connection_id, from_seq)
 
     if sub_info.gap
         try

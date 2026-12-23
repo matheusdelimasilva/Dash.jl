@@ -51,6 +51,9 @@ Modernization release bringing the bundled front end and server features up to p
 - A browser that stops reading its stream no longer blocks streaming callbacks for every other user.
 - Added missing static asset/resource MIME types including `.svg` (`image/svg+xml`), raster images, fonts, and `.wasm`.
 - The assets route only serves files below the assets folder.
+- Streaming and WebSocket callbacks no longer leave a small record behind for every page visit, cancelled stream and finished callback.
+- A callback request that is not valid (malformed JSON, not an object, no output) gets a `400` response instead of a `500` and an app error in the log.
+- Dash.jl stops with a clear error when its bundled front-end files are missing. It used to load the Dash 2.10.2 front end instead, which every install downloaded; `Artifacts.toml` is gone.
 - Fixed dot escaping in NamedTuple component IDs to use valid JSON `\u002e`.
 - The MCP endpoint checks the `Origin` header and accepts web pages only from `localhost` or `allowed_origins`.
 

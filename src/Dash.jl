@@ -2,7 +2,6 @@ module Dash
 using DashBase
 import HTTP, JSON3, CodecZlib, MD5, SHA
 using Sockets
-using Pkg.Artifacts
 
 const ROOT_PATH = realpath(joinpath(@__DIR__, ".."))
 #const RESOURCE_PATH = realpath(joinpath(ROOT_PATH, "resources"))

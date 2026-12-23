@@ -455,13 +455,19 @@ function _execute_ws_callback_request!(
     return nothing
 end
 
+# Remember a running callback so a disconnect can stop it, and forget the finished ones.
+function _track_ws_callback!(active::Vector{Tuple{Task, Threads.Atomic{Bool}}}, task::Task, cancel_flag)
+    push!(active, (task, cancel_flag))
+    filter!(((t, _),) -> !istaskdone(t), active)
+    return nothing
+end
+
 function handle_websocket_connection(ws, app::DashApp, upgrade_request::HTTP.Request)
     outbound = Channel{String}(256)
     pending_get_props = Dict{String, Channel{Any}}()
     pending_lock = ReentrantLock()
     shutdown_event = Threads.Atomic{Bool}(false)
-    active_cancels = Threads.Atomic{Bool}[]
-    active_tasks = Task[]
+    active_callbacks = Tuple{Task, Threads.Atomic{Bool}}[]
     tasks_lock = ReentrantLock()
 
     batch_delay = get_setting(app, :websocket_batch_delay)
@@ -523,10 +529,7 @@ function handle_websocket_connection(ws, app::DashApp, upgrade_request::HTTP.Req
                     ); flush = true)
                 end
                 lock(tasks_lock) do
-                    push!(active_cancels, cancel_flag)
-                    push!(active_tasks, t)
-                    # Prune finished tasks to keep list bounded on long-lived connections
-                    filter!(task -> !istaskdone(task), active_tasks)
+                    _track_ws_callback!(active_callbacks, t, cancel_flag)
                 end
             end
         end
@@ -540,7 +543,7 @@ function handle_websocket_connection(ws, app::DashApp, upgrade_request::HTTP.Req
 
         # Signal all running streams on this connection to stop
         lock(tasks_lock) do
-            for flag in active_cancels
+            for (_, flag) in active_callbacks
                 flag[] = true
             end
         end

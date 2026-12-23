@@ -217,6 +217,12 @@ struct PayloadDecompressionError <: Exception
 end
 Base.showerror(io::IO, ex::PayloadDecompressionError) = print(io, "PayloadDecompressionError: ", ex.msg)
 
+# The request itself is wrong, so the server answers 400 instead of reporting an app error.
+struct InvalidCallbackRequestError <: Exception
+    msg::String
+end
+Base.showerror(io::IO, ex::InvalidCallbackRequestError) = print(io, "InvalidCallbackRequestError: ", ex.msg)
+
 struct Callback
     func ::Union{Function, ClientsideFunction}
     dependencies ::CallbackDeps

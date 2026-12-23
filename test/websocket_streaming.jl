@@ -346,6 +346,24 @@ JSON3.StructTypes.StructType(::Type{_Unserializable}) = error("cannot be seriali
                 status_exception = false,
             )
             @test r_bad.status == 400
+
+            # So does any other body the renderer would never send, instead of an app error
+            for body in ("{bad", "", "[]", "null", "5", "{}", "{\"output\": null}")
+                r_plain = HTTP.post(
+                    "$(base_url)/_dash-update-component", ["Content-Type" => "application/json"], body;
+                    retry = false, status_exception = false,
+                )
+                @test r_plain.status == 400
+                @test haskey(JSON3.read(String(r_plain.body)), :error)
+            end
+            r_gz_list = HTTP.post(
+                "$(base_url)/_dash-update-component",
+                ["Content-Type" => "application/json", "Content-Encoding" => "gzip"],
+                _gzip_json([1, 2]);
+                retry = false,
+                status_exception = false,
+            )
+            @test r_gz_list.status == 400
         end
     end
 
@@ -555,6 +573,71 @@ JSON3.StructTypes.StructType(::Type{_Unserializable}) = error("cannot be seriali
             @test ka_frames[2].response["out-keepalive"].children == "end"
             @test ka_frames[3].done == true
         end
+    end
+
+    @testset "StreamHub forgets pages, cancellations and finished streams" begin
+        hub = Dash.StreamHub()
+        for i in 1:50
+            conn = "page$(i):dl"
+            sub = Dash._hub_subscribe!(hub, conn, 0)
+            Dash._hub_unsubscribe!(hub, conn, sub.sub, sub.token)
+            Dash._hub_cancel_stream!(hub, conn, "r$(i)")  # arrives after the stream finished
+        end
+        live = Dash._hub_subscribe!(hub, "live:dl", 0)
+        @test length(hub.downlinks) == 51
+
+        # Recent records stay, old ones go, and a page that is still open always stays.
+        Dash._cleanup_stale!(hub, time() + Dash._STREAM_TOPIC_TTL - 10)
+        @test (length(hub.topics), length(hub.downlinks), length(hub.cancelled)) == (51, 51, 50)
+        Dash._cleanup_stale!(hub, time() + Dash._STREAM_TOPIC_TTL + 10)
+        @test collect(keys(hub.topics)) == ["live:dl"]
+        @test collect(keys(hub.downlinks)) == ["live"]
+        @test isempty(hub.cancelled)
+        @test isopen(live.sub)
+
+        # Streams that finish at once, and one cancelled before it started.
+        app = dash()
+        app.layout = html_div(id = "out")
+        runs = Threads.Atomic{Int}(0)
+        callback!(app, Output("out", "children"), Input("in", "value"); stream = true) do emit, _
+            Threads.atomic_add!(runs, 1)
+            emit("done")
+        end
+        cb = app.callbacks[Symbol("out.children")]
+        hub = Dash._get_stream_hub(app)
+        request = HTTP.Request("POST", "/_dash-update-component")
+        config = _extract_dash_config(String(make_handler(app)(HTTP.Request("GET", "/")).body))
+        request.target *= "?endId=$(HTTP.URIs.escapeuri(String(config.end_id)))&downlinkId=dl"
+        conn = Dash.get_stream_connection_id(app, request)
+        @test !isnothing(conn)
+        outputs = [(id = "out", property = "children")]
+        inputs = [(id = "in", property = "value", value = 1)]
+        Dash._hub_cancel_stream!(hub, conn, "early")
+        for id in ["early"; ["r$(i)" for i in 1:200]]
+            resp = Dash._handle_stream_uplink!(
+                app, cb, Symbol("out.children"), outputs, inputs, Any[], ["in.value"], request, id)
+            @test resp.status == 200
+        end
+        @test timedwait(() -> lock(() -> isempty(hub.active_pumps), hub.lock), 20.0) === :ok
+        @test runs[] >= 200
+        @test isempty(hub.cancelled)
+        frames = [JSON3.read(entry[2]) for entry in hub.topics[conn].buffer]
+        @test !any(f -> f.rid == "early" && haskey(f.frame, :response), frames)
+    end
+
+    @testset "WebSocket connection forgets finished callbacks" begin
+        active = Tuple{Task, Threads.Atomic{Bool}}[]
+        gate = Channel{Nothing}(1)
+        running = Threads.@spawn take!(gate)
+        Dash._track_ws_callback!(active, running, Threads.Atomic{Bool}(false))
+        for _ in 1:100
+            finished = Threads.@spawn nothing
+            wait(finished)
+            Dash._track_ws_callback!(active, finished, Threads.Atomic{Bool}(false))
+        end
+        @test length(active) == 1 && active[1][1] === running
+        put!(gate, nothing)
+        wait(running)
     end
 
     @testset "Multiplexed streaming (StreamHub: uplink, downlink, replay, cancel, 403)" begin
