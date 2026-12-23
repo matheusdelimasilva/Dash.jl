@@ -1,9 +1,16 @@
 name: Julia tests
 
+# Pull requests run on `pull_request` only, not a second time for the push.
 on:
   push:
+    branches: [modernization]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
+  # Lets julia-actions/cache delete the caches it replaces (GitHub keeps 10 GB per repository).
+  actions: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -67,9 +74,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      # Without --with-deps: the runner has the libraries, and apt mirrors can take minutes.
       - name: Install Playwright
         working-directory: examples/DashApp/test/browser
-        run: npm ci && npx playwright install --with-deps chromium
+        run: npm ci && npx playwright install --only-shell chromium
       - name: Instantiate examples
         run: |
           julia --project=examples/DashApp -e 'using Pkg; Pkg.instantiate()'
@@ -85,11 +93,36 @@ jobs:
       - name: Smoke test (11 routes and 404)
         working-directory: examples/DashApp/test/browser
         run: DASHAPP_URL=http://127.0.0.1:8050 node smoke.mjs
+      - name: Parity demo
+        working-directory: examples/DashApp/test/browser
+        run: DASHAPP_URL=http://127.0.0.1:8052 node parity.mjs
+      - name: Server logs
+        if: failure()
+        run: tail -100 dashapp.log parity.log
+
+  playwright:
+    name: Playwright suite (DashApp)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      JULIA_NUM_THREADS: "2"
+      DASH_DEBUG: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: "1"
+      - uses: julia-actions/cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install Playwright
+        working-directory: examples/DashApp/test/browser
+        run: npm ci && npx playwright install --only-shell chromium
+      - name: Instantiate DashApp
+        run: julia --project=examples/DashApp -e 'using Pkg; Pkg.instantiate()'
       - name: Playwright suite
         working-directory: examples/DashApp/test/browser
-        env:
-          DASH_DEBUG: "true"
-          PORT: "18871"
         run: npm test
       - name: Upload Playwright report
         if: failure()
@@ -97,9 +130,3 @@ jobs:
         with:
           name: playwright-report
           path: examples/DashApp/test/browser/reports/html
-      - name: Parity demo
-        working-directory: examples/DashApp/test/browser
-        run: DASHAPP_URL=http://127.0.0.1:8052 node parity.mjs
-      - name: Server logs
-        if: failure()
-        run: tail -100 dashapp.log parity.log
