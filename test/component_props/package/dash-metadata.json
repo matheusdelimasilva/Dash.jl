@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "namespace": "nested_props_fixture",
+  "children_props": {
+    "Panel": ["icon", "loader.label", "items[]{}", "options[].label", "slots{}"]
+  }
+}

@@ -13,7 +13,7 @@ include("components_utils.jl")
 include("table_format.jl")
 include("reload_hash.jl")
 # Each of these files is standalone (runnable on its own), so give each its own module.
-for file in ["patch.jl", "modern_callbacks.jl", "grouped_callbacks.jl", "pages.jl", "hooks.jl", "background.jl", "websocket_streaming.jl", "notebook.jl", "mcp.jl", "meta_tags.jl", "lead_wiring.jl"]
+for file in ["patch.jl", "modern_callbacks.jl", "grouped_callbacks.jl", "pages.jl", "hooks.jl", "background.jl", "websocket_streaming.jl", "notebook.jl", "mcp.jl", "meta_tags.jl", "lead_wiring.jl", "component_props.jl"]
     Base.include(Module(Symbol(replace(file, ".jl" => ""))), joinpath(@__DIR__, file))
 end
 include("aqua.jl")

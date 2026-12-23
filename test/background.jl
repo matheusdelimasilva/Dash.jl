@@ -417,7 +417,8 @@ end
             done = _poll_until_done(base_url, payload, String(b0.cacheKey), String(b0.job))
             @test done.resp.status == 200
             @test done.body.response[Symbol("out-prog")].children == "completed:1"
-            @test done.body.sideUpdate.banner.children == "final-step"
+            # A poll can land between the last set_props and the return, so the final frame may not carry it.
+            @test done.side_updates[end].banner.children == "final-step"
             @test !isempty(done.progress)
             @test done.progress[end][Symbol("p-val.children")] == 10
 

@@ -27,6 +27,8 @@ Modernization release bringing the bundled front end and server features up to p
   - `dash(health_endpoint = "health")` returning `200 OK` (`text/plain`).
   - `callback!(...; api_endpoint = "/api/...")` exposing callbacks as plain JSON `POST` routes.
   - `remount(component; key = nothing)` wrapper (`_dashprivate_remount`) to reset browser component state.
+- **Components in third-party props:** component packages can ship a `dash-metadata.json` that lists the props that take components, such as a button's icon. Those components now render and work in callbacks. An invalid file stops the app at startup with an error naming the package.
+- `find_component(layout, id)` finds a component anywhere in a layout, including inside component-valued props.
 - **Developer tooling & payload compression:**
   - Request payload gzip decompression (`compress_payload = true`, `compress_threshold`, `DASH_MAX_PAYLOAD_SIZE_MB` streaming size guard, `PayloadDecompressionError`).
   - `hidden = true` callbacks omitted from the DevTools callback graph.
@@ -48,6 +50,7 @@ Modernization release bringing the bundled front end and server features up to p
 - Background jobs no longer stay in memory after being cancelled or abandoned, and the result cache is bounded (`TaskBackgroundCallbackManager(cache_maxsize = 128, job_ttl = 3600)`).
 - Fixed mixed-type callback argument promotion in `make_args` by collecting inputs and states into `Vector{Any}`.
 - `NaN` and `Inf` in layouts and callback results are sent as `null` instead of failing the request, and a WebSocket callback whose result cannot be serialized now reports an error instead of never answering.
+- The duplicate-ID check and the `page_container()` check now see components inside component-valued props, such as tab labels.
 - Fixed `TableFormat.money` (`Symbol.yes` -> `DSymbol.yes`).
 - A browser that stops reading its stream no longer blocks streaming callbacks for every other user.
 - Added missing static asset/resource MIME types including `.svg` (`image/svg+xml`), raster images, fonts, and `.wasm`.

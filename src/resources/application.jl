@@ -28,7 +28,8 @@ struct ApplicationResources
     css ::Vector{AppResource}
     js ::Vector{AppResource}
     favicon ::Union{Nothing, AppAssetResource}
-    ApplicationResources(files, css, js, favicon) = new(files, css, js, favicon)
+    children_props ::Dict{String, ChildrenProps}
+    ApplicationResources(files, css, js, favicon, children_props) = new(files, css, js, favicon, children_props)
 end
 
 
@@ -117,7 +118,7 @@ function ApplicationResources(app::DashApp, registry::ResourcesRegistry)
     fill_files(files, get_dash_dependencies(registry, get_devsetting(app, :props_check)), dev = dev, serve_locally = serve_locally)
     fill_files.(Ref(files), component_pkgs, dev = dev, serve_locally = serve_locally)
     fill_files(files, get_dash_renderer_pkg(registry), dev = dev, serve_locally = serve_locally)
-    ApplicationResources(files, css, js, favicon)
+    ApplicationResources(files, css, js, favicon, registry_children_props(registry))
 end
 
 

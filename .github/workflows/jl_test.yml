@@ -86,9 +86,11 @@ jobs:
         run: |
           PORT=8050 nohup julia --project=examples/DashApp examples/DashApp/run.jl > dashapp.log 2>&1 &
           PORT=8052 nohup julia --project=examples/parity examples/parity/parity.jl > parity.log 2>&1 &
-          for port in 8050 8052; do
+          julia --project=. -e 'using Pkg; Pkg.instantiate()'
+          PORT=8053 nohup julia --project=. test/component_props/app.jl > component-props.log 2>&1 &
+          for port in 8050 8052 8053; do
             for i in $(seq 1 300); do curl -sf -o /dev/null "http://127.0.0.1:$port/" && break; sleep 2; done
-            curl -sf -o /dev/null "http://127.0.0.1:$port/" || { tail -50 dashapp.log parity.log; exit 1; }
+            curl -sf -o /dev/null "http://127.0.0.1:$port/" || { tail -50 dashapp.log parity.log component-props.log; exit 1; }
           done
       - name: Smoke test (11 routes and 404)
         working-directory: examples/DashApp/test/browser
@@ -96,9 +98,12 @@ jobs:
       - name: Parity demo
         working-directory: examples/DashApp/test/browser
         run: DASHAPP_URL=http://127.0.0.1:8052 node parity.mjs
+      - name: Components in third-party props
+        working-directory: examples/DashApp/test/browser
+        run: DASHAPP_URL=http://127.0.0.1:8053 node component-props.mjs
       - name: Server logs
         if: failure()
-        run: tail -100 dashapp.log parity.log
+        run: tail -100 dashapp.log parity.log component-props.log
 
   playwright:
     name: Playwright suite (DashApp)

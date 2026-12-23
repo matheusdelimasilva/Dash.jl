@@ -41,25 +41,6 @@ function start_reload_poll(state::HandlerState)
     end
 end
 
-validate_layout(layout::Component) = validate(layout)
-
-function validate_layout(layout::Union{AbstractVector, Tuple})
-    ids = Set{Symbol}()
-    for item in layout
-        if item isa Component
-            _validate(item, ids)
-        elseif item isa AbstractString
-            continue
-        else
-            error("Only strings and components are allowed in a vector layout.")
-        end
-    end
-end
-
-validate_layout(layout::Function) = validate_layout(layout())
-
-validate_layout(layout) = error("The layout must be a component, vector of components, or a function which returns a component or vector of components.")
-
 function stack_from_callback(full_stack; prune_errors)
     !prune_errors && return full_stack
 
@@ -134,13 +115,13 @@ end
 #For test purposes, with the ability to pass a custom registry
 function make_handler(app::DashApp, registry::ResourcesRegistry; check_layout = false)
     Hooks.apply!(app)
-    app.use_pages && setup_pages!(app)
+    app.use_pages && setup_pages!(app, registry)
     _get_stream_hub(app)
 
     state = HandlerState(app, registry)
     prefix = get_setting(app, :routes_pathname_prefix)
     assets_url_path = get_setting(app, :assets_url_path)
-    check_layout && validate_layout(Hooks.apply_layout(app, get_layout(app)))
+    check_layout && validate_layout(Hooks.apply_layout(app, get_layout(app)), registry)
 
     router = Router()
     add_route!(process_layout, router, "$(prefix)_dash-layout")

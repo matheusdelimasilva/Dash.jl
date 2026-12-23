@@ -945,7 +945,29 @@ Because the fork runs **React 18.3.1** and **Dash 4.5.2**, modern React librarie
 1. Build your React component with Dash's standard `dash-component-boilerplate` / `dash-generate-components --jl-prefix mypkg`.
 2. Do not read `props.loading_state` unconditionally (removed in Dash 3/4).
 3. Ship the generated Julia package registering its JS/CSS bundle with `DashBase.ResourcePkg`.
-4. See `DashAgGrid.jl` (`https://github.com/matheusdelimasilva/DashAgGrid.jl`) for a working reference of a standalone React 18 component package plugged into `Dash.jl` via `DashBase = "1"`.
+4. If a prop other than `children` can hold components, list it in a `dash-metadata.json` in the folder you pass to `ResourcePkg`. Without it the renderer receives raw component data and React fails:
+
+   ```json
+   {
+     "schema_version": 1,
+     "namespace": "my_components",
+     "children_props": {
+       "Button": ["icon", "loader.label"],
+       "Slider": ["marks[]{}"]
+     }
+   }
+   ```
+
+   | Path | Components can be in |
+   |---|---|
+   | `icon` | the prop itself, or an array in it |
+   | `loader.label` | a field of an object |
+   | `slots{}` | any value of an object |
+   | `marks[]{}` | any field of each object in an array |
+   | `options[].label` | one field of each item in an array |
+
+   Prefer `marks[]{}` when every item is an object. With `options[].label` the renderer looks only at the first item, so if that one has no label, components in later items fail. Use it when items can also be plain strings or numbers, which `[]{}` would blank out.
+5. See `DashAgGrid.jl` (`https://github.com/matheusdelimasilva/DashAgGrid.jl`) for a working reference of a standalone React 18 component package plugged into `Dash.jl` via `DashBase = "1"`.
 
 ### Example: Custom Tiered Dropdown (Pure Julia)
 
