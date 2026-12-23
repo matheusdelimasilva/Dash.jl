@@ -1,72 +1,45 @@
 module Contexts
 
-using DataStructures: Stack
+using ScopedValues: ScopedValue, with
 
 export TaskContextStorage, with_context, has_context, get_context
 
-mutable struct ContextItem{T}
-    value::T
-    ContextItem(value::T) where {T} = new{T}(value)
-end
+"""
+    TaskContextStorage()
 
+Holds a value for the duration of a `with_context` call. Tasks started inside that
+call (`Threads.@spawn`, `@async`, `Threads.@threads`) inherit the value and keep it even if they
+outlive the call. Unrelated tasks never see it.
+"""
 struct TaskContextStorage
-    storage::Dict{UInt64, Stack{ContextItem}}
-    guard::ReentrantLock
-    TaskContextStorage() = new(Dict{UInt64, Stack{ContextItem}}(), ReentrantLock())
+    scoped::ScopedValue{Union{Nothing, Some{Any}}}
+    TaskContextStorage() = new(ScopedValue{Union{Nothing, Some{Any}}}(nothing))
 end
 
-#threads are runing as tasks too, so this id also unique for different threads
-curr_task_id() = objectid(current_task())
+@static if VERSION >= v"1.11"
+    with_context(f, context::TaskContextStorage, value) = with(f, context.scoped => Some{Any}(value))
 
-# Not thread safe: callers must hold `context.guard`. Allocates an entry for the task.
-get_curr_stack!(context::TaskContextStorage) = get!(Stack{ContextItem}, context.storage, curr_task_id())
-
-# Not thread safe: callers must hold `context.guard`. Never allocates an entry.
-get_curr_stack(context::TaskContextStorage) = get(context.storage, curr_task_id(), nothing)
-
-function Base.push!(context::TaskContextStorage, item::ContextItem)
-    lock(context.guard) do
-        push!(get_curr_stack!(context), item)
+    current_item(context::TaskContextStorage) = context.scoped[]
+else
+    # Before Julia 1.11, ScopedValues.jl keeps the scope in the task's logger, so a plain
+    # `with_logger` in user code hides it. The task-local copy keeps the context visible there.
+    function with_context(f, context::TaskContextStorage, value)
+        item = Some{Any}(value)
+        return task_local_storage(context, item) do
+            with(f, context.scoped => item)
+        end
     end
+
+    current_item(context::TaskContextStorage) =
+        get(() -> context.scoped[], task_local_storage(), context)
 end
 
-function Base.pop!(context::TaskContextStorage)
-    return lock(context.guard) do
-        stack = get_curr_stack(context)
-        (stack === nothing || isempty(stack)) && throw(ArgumentError("context is not set"))
-        item = pop!(stack)
-        # release the entry of this task once its stack is empty
-        isempty(stack) && delete!(context.storage, curr_task_id())
-        return item
-    end
-end
-
-function Base.isempty(context::TaskContextStorage)
-    return lock(context.guard) do
-        stack = get_curr_stack(context)
-        return stack === nothing || isempty(stack)
-    end
-end
-
-function with_context(f, context::TaskContextStorage, item::ContextItem)
-    push!(context, item)
-    try
-        return f()
-    finally
-        pop!(context)
-    end
-end
-
-with_context(f, context::TaskContextStorage, item) = with_context(f, context, ContextItem(item))
-
-has_context(context::TaskContextStorage) = !isempty(context)
+has_context(context::TaskContextStorage) = !isnothing(current_item(context))
 
 function get_context(context::TaskContextStorage)
-    return lock(context.guard) do
-        stack = get_curr_stack(context)
-        (stack === nothing || isempty(stack)) && throw(ArgumentError("context is not set"))
-        return first(stack).value
-    end
+    item = current_item(context)
+    isnothing(item) && throw(ArgumentError("context is not set"))
+    return something(item)
 end
 
 end

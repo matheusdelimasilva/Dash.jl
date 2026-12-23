@@ -60,7 +60,8 @@ Get the current callback's inputs, outputs, response and request details.
 or `nothing` on initial load. `triggered_prop_ids` includes all changes.
 `headers`, `cookies`, `path` (including query), `args`, `origin` and `remote` describe
 the callback request. `remote` is the socket peer with `run_server` and can be
-`nothing` for an embedded handler. Only available during callback execution.
+`nothing` for an embedded handler. Only available during callback execution, including in
+tasks the callback starts with `Threads.@spawn` or `@async`.
 """
 function callback_context()
     !has_context(_callback_context_storage) && error("callback_context() is only available from a callback processing function")
@@ -73,6 +74,9 @@ end
 Update component properties alongside a callback's declared outputs. Repeated
 calls merge properties, with the last value for each property taking precedence.
 For example, `set_props("status", (children = "Saved", hidden = false))`.
+
+Tasks started by the callback (`Threads.@spawn`, `@async`) can call it too. Wait for them
+before returning: the response carries the updates recorded so far, and later ones are lost.
 """
 function set_props(id::Union{AbstractString, NamedTuple, AbstractDict}, props::Union{NamedTuple, AbstractDict})
     converted = Pair{String, Any}[]
@@ -84,8 +88,8 @@ function set_props(id::Union{AbstractString, NamedTuple, AbstractDict}, props::U
     end
     isempty(converted) && return nothing
     ctx = callback_context()
-    # A background job calls this on its own task while poll requests drain the
-    # same context from another thread, so writes and drains share a lock.
+    # A background job, or a task spawned by the callback, can call this while another
+    # thread drains the same context, so writes and drains share a lock.
     lock(ctx.props_lock) do
         target = get!(Dict{String, Any}, ctx.updated_props, dep_id_string(id))
         for (prop, value) in converted

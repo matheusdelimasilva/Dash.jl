@@ -48,7 +48,7 @@ Existing Dash.jl 1.5 apps are drop-in compatible:
 - `dcc_logoutbutton` (removed in upstream Dash 3/4, kept as a compatibility wrapper over `html_form` + `html_button`)
 
 **Bug fixes also included from 1.5:**
-- `TaskContextStorage` releases per-task entries on exit and pops in `finally`, eliminating context leaks across exceptions and concurrent requests.
+- `TaskContextStorage` uses scoped values: the context ends with the callback, even on exceptions, is never visible to concurrent requests, and is inherited by tasks the callback spawns.
 - `TableFormat.money` fixes the `Symbol.yes` -> `DSymbol.yes` bug.
 - Static assets and resources now serve proper MIME types for `.svg` (`image/svg+xml`), `.png`, `.jpg`, `.webp`, `.woff`/`.woff2`, `.wasm`, and more.
 - Mixed callback argument types (e.g. `Int` input + `Bool` state) are stored in `Vector{Any}` so Julia does not silently type-promote them.
@@ -1039,7 +1039,7 @@ end
 
 - **1 thread (`julia` default):** I/O-bound callbacks (`sleep`, database queries, HTTP calls) yield cooperatively and run concurrently without blocking each other. However, **CPU-bound callbacks** (tight Julia loops, heavy matrix/DataFrame work) will occupy the single OS thread and delay all other requests, background poll responses, and streaming frames until the computation finishes.
 - **2+ threads (`julia -t 2` or `julia -t auto`):** Recommended whenever your app uses `background = true`, `stream = true`, WebSocket callbacks, or CPU-intensive callbacks. Fast callbacks and poll/heartbeat traffic continue answering promptly while heavy work runs on another thread.
-- **Thread safety:** `callback_context()` uses per-task locked storage and `set_props` is lock-protected, so Dash internals are thread-safe. If your own callbacks mutate shared globals (e.g. a shared `Dict`, cache, or `Ref`), protect them with a `ReentrantLock` or `Threads.Atomic`.
+- **Thread safety:** `callback_context()` is scoped to the callback and `set_props` is lock-protected, so Dash internals are thread-safe. Both also work in tasks the callback starts with `Threads.@spawn` or `@async`; wait for those tasks before returning, because updates recorded after the response is built are lost. If your own callbacks mutate shared globals (e.g. a shared `Dict`, cache, or `Ref`), protect them with a `ReentrantLock` or `Threads.Atomic`.
 
 ---
 
@@ -1070,6 +1070,6 @@ end
 | `` `register_page!` requires `dash(use_pages = true)` `` or `` `page_container()` not found `` | Create the app with `dash(use_pages = true)` and include `page_container()` in any custom `app.layout`. |
 | Callback validation errors on multi-page apps | Set `app.validation_layout` to a component containing all page layouts (automatic under `use_pages = true`), or pass `dash(suppress_callback_exceptions = true)`. |
 | `Patch` throws `ArgumentError` on `p[0]` or `for x in p` | `Patch` indices are 1-based (negative from end; `0` is invalid) and `Patch` objects are write-only. |
-| `callback_context() is only available from a callback processing function` | Only call `callback_context()` or `set_props(...)` inside a running callback (or its `on_error` handler). |
+| `callback_context() is only available from a callback processing function` | Only call `callback_context()` or `set_props(...)` inside a running callback, a task it started, or its `on_error` handler. |
 | Notebook server says port already in use | Run `Dash.stop_server(port)` or `Dash.stop_all_servers()`, or omit `port` to pick the next free port automatically. |
 | MCP endpoint returns `404` or `415` | `404`: ensure `dash(mcp_enabled = true)` or `enable_mcp!(app)` is called *before* `make_handler`/`run_server`, and include `routes_pathname_prefix` in the URL. `415`: send `-H "Content-Type: application/json"`. |

@@ -55,9 +55,11 @@ function _push_to_res!(res, value, out)
     return nothing
 end
 
-function _current_updated_props()
+# Takes the recorded properties so that a task still running after the callback returns
+# can't change them while the response is being serialized.
+function _take_current_updated_props!()
     has_context(_callback_context_storage) || return nothing
-    return get_context(_callback_context_storage).updated_props
+    return take_updated_props!(get_context(_callback_context_storage))
 end
 
 function _resolve_error_handler(app, cb)
@@ -94,7 +96,7 @@ function process_callback_call(app, callback_id, outputs, inputs, state)
         _push_to_res!(response, res_vector, outputs)
     end
 
-    updated_props = _current_updated_props()
+    updated_props = _take_current_updated_props!()
     has_side_update = !isnothing(updated_props) && !isempty(updated_props)
 
     if isempty(response) && !has_side_update
@@ -105,7 +107,7 @@ function process_callback_call(app, callback_id, outputs, inputs, state)
         return Dict{Symbol, Any}(
             :response => response,
             :multi => true,
-            :sideUpdate => copy(updated_props)
+            :sideUpdate => updated_props
         )
     end
     return Dict(:response => response, :multi => true)
@@ -223,9 +225,7 @@ function _poll_background_callback(
         handled = with_callback_context(context) do
             error_handler(exc)
         end
-        if !isempty(context.updated_props)
-            _merge_props!(bg_updated_props, context.updated_props)
-        end
+        _merge_props!(bg_updated_props, take_updated_props!(context))
         (isnothing(handled) && !no_out) ? NoUpdate() : handled
     else
         raw_result
