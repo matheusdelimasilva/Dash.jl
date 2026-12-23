@@ -654,7 +654,7 @@ callback!(app, Output("cell-out", "children"), Input("grid", "cellClicked")) do 
 end
 ```
 
-- JavaScript expression props (`getRowId`, `valueFormatter`, `cellRenderer`, etc.) are passed as strings just like in Python (e.g. `(field = "price", valueFormatter = (function = "d3.format(',.0f')(params.value)",))`); pass `dangerously_allow_code = true` for arbitrary JS expressions.
+- JavaScript expression props (`getRowId`, `valueFormatter`, `cellRenderer`, etc.) are passed as strings just like in Python (e.g. `(field = "price", valueFormatter = Dict("function" => "d3.format(',.0f')(params.value)"))`); pass `dangerously_allow_code = true` for arbitrary JS expressions.
 - `DashAgGrid` depends only on `DashBase = "1"`, so it adds no version coupling or precompile cycle with `Dash`.
 
 ---
